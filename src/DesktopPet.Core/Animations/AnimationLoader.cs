@@ -1,4 +1,5 @@
 using System.Security;
+using DesktopPet.Skins;
 
 namespace DesktopPet.Animations;
 
@@ -17,6 +18,12 @@ public sealed class AnimationLoader
 
     public IReadOnlyDictionary<AnimationKind, AnimationClip> Load()
     {
+        int? walkFps = null;
+        try { walkFps = SkinCatalog.ReadManifest(_assetRoot).WalkFps; }
+        catch (Exception error) when (error is InvalidDataException || IsExpectedFileError(error))
+        {
+            _log($"Could not read skin timing; using default rates. {error.Message}");
+        }
         var directFrames = Kinds.ToDictionary(kind => kind, ReadActionFrames);
         var idleFrames = directFrames[AnimationKind.Idle];
         var fallbackFrames = ReadFallbackFrames();
@@ -78,7 +85,7 @@ public sealed class AnimationLoader
                 _log($"Animation '{kind}' has no usable frames and no default pet image.");
             }
 
-            clips[kind] = AnimationDefinition.CreateClip(kind, frames, isFallback);
+            clips[kind] = AnimationDefinition.CreateClip(kind, frames, isFallback, walkFps);
         }
 
         return clips;

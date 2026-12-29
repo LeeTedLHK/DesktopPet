@@ -239,9 +239,9 @@ public sealed class SkinCatalog
                 if (copied != file.Length) throw new InvalidDataException("Skin source changed size while being copied.");
             }
             ValidateFrames(staging, files);
-            var metadataName = ReadManifest(staging);
+            var (metadataName, walkFps) = ReadManifest(staging);
             var displayName = NormalizeName(requestedName ?? metadataName ?? fallbackName);
-            var metadata = JsonSerializer.SerializeToUtf8Bytes(new { name = displayName });
+            var metadata = SerializeManifest(displayName, walkFps);
             var previousMetadataBytes = files.Where(file => IsManifest(file.RelativePath)).Sum(file => file.Length);
             if (totalBytes - previousMetadataBytes + metadata.Length > MaxTotalBytes)
                 throw new InvalidDataException("Skin total decompressed size including installed metadata exceeds 128 MB.");
@@ -305,7 +305,7 @@ public sealed class SkinCatalog
     {
         RejectLinkedAncestors(root);
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Skin folder does not exist: {root}");
-        var metadata = JsonSerializer.SerializeToUtf8Bytes(new { name = NormalizeName(name) });
+        var metadata = SerializeManifest(NormalizeName(name), ReadManifest(root).WalkFps);
         var files = new List<ImportFile> { new("skin.json", metadata.Length, () => new MemoryStream(metadata, writable: false)) };
         var destinations = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "skin.json" };
         foreach (var kind in Kinds)
@@ -345,7 +345,7 @@ public sealed class SkinCatalog
         {
             var files = InspectFolder(root);
             ValidateFrames(root, files);
-            return Describe(id, ReadManifest(root) ?? id, root);
+            return Describe(id, ReadManifest(root).Name ?? id, root);
         }
         catch (Exception error) when (IsExpectedError(error))
         {
@@ -417,25 +417,41 @@ public sealed class SkinCatalog
             throw new InvalidDataException($"Skin {description} is too large (maximum {maximum} bytes).");
     }
 
-    private static string? ReadManifest(string root)
+    private static byte[] SerializeManifest(string name, int? walkFps) => walkFps is null
+        ? JsonSerializer.SerializeToUtf8Bytes(new { name })
+        : JsonSerializer.SerializeToUtf8Bytes(new { name, walkFps });
+
+    internal static (string? Name, int? WalkFps) ReadManifest(string root)
     {
         var path = Path.Combine(root, "skin.json");
-        if (!File.Exists(path)) return null;
+        if (!File.Exists(path)) return default;
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            using var input = OpenSource(path);
+            CheckFileLength("skin.json", input.Length);
+            using var reader = new StreamReader(input);
+            using var document = JsonDocument.Parse(reader.ReadToEnd());
             if (document.RootElement.ValueKind != JsonValueKind.Object)
                 throw new InvalidDataException("skin.json must contain a JSON object.");
             string? name = null;
+            int? walkFps = null;
             foreach (var property in document.RootElement.EnumerateObject())
             {
+                if (property.Name.Equals("walkFps", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (property.Value.ValueKind != JsonValueKind.Number ||
+                        !property.Value.TryGetInt32(out var rate) || rate is < 1 or > 60)
+                        throw new InvalidDataException("skin.json walkFps must be an integer from 1 to 60.");
+                    walkFps = rate;
+                    continue;
+                }
                 if (!property.Name.Equals("name", StringComparison.OrdinalIgnoreCase) &&
                     !property.Name.Equals("displayName", StringComparison.OrdinalIgnoreCase)) continue;
                 if (property.Value.ValueKind != JsonValueKind.String)
                     throw new InvalidDataException("skin.json display name must be a string.");
                 name = NormalizeName(property.Value.GetString()!);
             }
-            return name;
+            return (name, walkFps);
         }
         catch (JsonException error) { throw new InvalidDataException("skin.json contains malformed JSON.", error); }
     }

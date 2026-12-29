@@ -21,6 +21,9 @@ public sealed class AnimationManager : IDisposable
     private AnimationClip? _currentClip;
     private AnimationKind _currentKind;
     private int _frameIndex;
+    private bool _renderingWalk;
+    private TimeSpan? _lastWalkRender;
+    private double _walkPhase;
     private bool _hasCurrentClip;
     private AnimationKind _requestedKind;
     private bool _hasRequest;
@@ -56,9 +59,13 @@ public sealed class AnimationManager : IDisposable
     {
         var kind = AnimationDefinition.ForState(state);
         if (!_clips.TryGetValue(kind, out var clip)) return TimeSpan.Zero;
+        return TimeSpan.FromSeconds(clip.Frames.Count / clip.FramesPerSecond / PlaybackSpeed());
+    }
+
+    private double PlaybackSpeed()
+    {
         var multiplier = _speedMultiplier();
-        if (!double.IsFinite(multiplier)) multiplier = 1;
-        return TimeSpan.FromSeconds(clip.Frames.Count / clip.FramesPerSecond / Math.Clamp(multiplier, 0.25, 3));
+        return double.IsFinite(multiplier) ? Math.Clamp(multiplier, 0.25, 3) : 1;
     }
 
     public BitmapSource ReferenceSource
@@ -93,7 +100,7 @@ public sealed class AnimationManager : IDisposable
         if (!visible || !enabled)
         {
             _pendingTarget = null;
-            _timer.Stop();
+            StopPlayback();
             if (!_hasCurrentClip || _currentKind != kind) SelectClip(kind);
             return;
         }
@@ -119,11 +126,13 @@ public sealed class AnimationManager : IDisposable
         }
 
         if (!_hasCurrentClip || _currentKind != kind) SelectClip(kind);
-        if (shouldPlay) ConfigureTimer(); else _timer.Stop();
+        if (shouldPlay) ConfigureTimer(); else StopPlayback();
     }
 
     private void SelectClip(AnimationKind kind)
     {
+        StopPlayback();
+        _walkPhase = 0;
         if (!_clips.TryGetValue(kind, out var clip))
         {
             _logger.Info($"Animation clip '{kind}' was not loaded; using the fallback image.");
@@ -138,7 +147,7 @@ public sealed class AnimationManager : IDisposable
         if (_disposed) return;
         _pendingTarget = null;
         _requestedPlay = false;
-        _timer.Stop();
+        StopPlayback();
         if (showStableFrame) ShowCurrentFrame();
     }
 
@@ -152,7 +161,7 @@ public sealed class AnimationManager : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _timer.Stop();
+        StopPlayback();
         _timer.Tick -= OnTick;
         PlaybackCompleted = null;
         _imageCache.Clear();
@@ -171,6 +180,32 @@ public sealed class AnimationManager : IDisposable
                 .ToDictionary(kind => kind,
                     kind => AnimationDefinition.CreateClip(kind, [], isFallback: true));
         }
+    }
+
+    private void StopPlayback()
+    {
+        _timer.Stop();
+        if (!_renderingWalk) return;
+        CompositionTarget.Rendering -= OnWalkRender;
+        _renderingWalk = false;
+        _lastWalkRender = null;
+    }
+
+    private void OnWalkRender(object? sender, EventArgs e)
+    {
+        if (!_renderingWalk || _currentClip is null || e is not RenderingEventArgs render) return;
+        var previous = _lastWalkRender;
+        _lastWalkRender = render.RenderingTime;
+        if (previous is null || render.RenderingTime <= previous.Value) return;
+
+        // Sample the loop at presentation time. Preserve fractional frames across
+        // refreshes and skip late samples instead of accumulating timer drift.
+        var seconds = (render.RenderingTime - previous.Value).TotalSeconds;
+        _walkPhase = (_walkPhase + seconds * _currentClip.FramesPerSecond * PlaybackSpeed()) % _currentClip.Frames.Count;
+        var index = (int)_walkPhase;
+        if (index == _frameIndex) return;
+        _frameIndex = index;
+        ShowCurrentFrame();
     }
 
     private void ConfigureTimer()
@@ -197,11 +232,16 @@ public sealed class AnimationManager : IDisposable
             return;
         }
 
-        var multiplier = _speedMultiplier();
-        if (!double.IsFinite(multiplier)) multiplier = 1d;
-        multiplier = Math.Clamp(multiplier, 0.25d, 3d);
+        if (_currentKind is AnimationKind.WalkLeft or AnimationKind.WalkRight && _currentClip.FramesPerSecond > 15)
+        {
+            if (_renderingWalk) return;
+            CompositionTarget.Rendering += OnWalkRender;
+            _renderingWalk = true;
+            return;
+        }
+
         var interval = TimeSpan.FromTicks(Math.Max(1,
-            (long)(_currentClip.FrameInterval.Ticks / multiplier)));
+            (long)(_currentClip.FrameInterval.Ticks / PlaybackSpeed())));
         if (_powerSavingEnabled() && _currentClip.Playback == AnimationPlayback.Loop)
         {
             var minimum = _currentKind switch
@@ -212,9 +252,8 @@ public sealed class AnimationManager : IDisposable
             };
             if (interval < minimum) interval = minimum;
         }
-        _timer.Interval = interval < TimeSpan.FromMilliseconds(15)
-            ? TimeSpan.FromMilliseconds(15)
-            : interval;
+        if (interval < TimeSpan.FromMilliseconds(15)) interval = TimeSpan.FromMilliseconds(15);
+        if (_timer.Interval != interval) _timer.Interval = interval;
         _timer.Start();
     }
 

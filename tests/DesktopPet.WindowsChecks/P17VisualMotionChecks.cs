@@ -101,14 +101,35 @@ internal static class P17VisualMotionChecks
                 controller.ApplySettings(controller.Settings);
                 state.TryBeginUserMovement(walking); pump(650);
                 var clip = Field<AnimationClip>(manager, "_currentClip");
-                var expectedFrames = 8;
+                const int expectedFrames = 72;
                 Probe(clip.Kind == AnimationDefinition.ForState(walking) && !clip.IsFallback && clip.Frames.Count == expectedFrames,
                     $"P17 {walking} uses {expectedFrames} authored gait poses after its start transition");
-                var before = pet.CurrentFrame; pump(140);
+                var before = pet.CurrentFrame;
+                var samples = new List<(TimeSpan Time, int Frame)>();
+                void Sample(object? sender, EventArgs e)
+                {
+                    if (e is RenderingEventArgs render)
+                        samples.Add((render.RenderingTime, manager.CurrentFrameIndex));
+                }
+                CompositionTarget.Rendering += Sample;
+                try { pump(1550); }
+                finally { CompositionTarget.Rendering -= Sample; }
+                var elapsed = samples.Count > 1 ? (samples[^1].Time - samples[0].Time).TotalSeconds : 0;
+                var advanced = samples.Zip(samples.Skip(1), (a, b) =>
+                    (b.Frame - a.Frame + expectedFrames) % expectedFrames).Sum();
+                Probe(elapsed >= 1.44 && Math.Abs(advanced - elapsed * 50) <= 1,
+                    $"{walking} advances {advanced} frames in {elapsed:F3}s across the loop boundary at 50 fps");
                 Probe(!ReferenceEquals(before, pet.CurrentFrame) &&
                     !Field<TranslateTransform>(pet, "WalkingOffset").HasAnimatedProperties,
                     $"P17 {walking} advances authored paw poses without synthetic bobbing");
                 render((FrameworkElement)pet.FindName("PetSurface"), Path.Combine(evidence, $"p17-{walking}.png"));
+                manager.SetState(walking, false, true);
+                var hiddenFrame = manager.CurrentFrameIndex;
+                pump(100);
+                Probe(manager.CurrentFrameIndex == hiddenFrame, $"{walking} stops sampling while hidden");
+                manager.SetState(walking, true, true);
+                pump(140);
+                Probe(manager.CurrentFrameIndex != hiddenFrame, $"{walking} resumes after becoming visible");
             }
             controller.ThrowToy(ToyKind.Ball);
             var fetch = Field<FetchSequence>(world, "_fetch");

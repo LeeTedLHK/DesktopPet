@@ -4,6 +4,36 @@ namespace DesktopPet.Tests;
 
 public sealed class AnimationLoaderTests
 {
+    [Theory]
+    [InlineData("{}", 15)]
+    [InlineData("{\"walkFps\":50}", 50)]
+    [InlineData("{\"walkFps\":0}", 15)]
+    [InlineData("{\"walkFps\":999}", 15)]
+    [InlineData("{\"walkFps\":\"fast\"}", 15)]
+    public void Load_AppliesSkinRateOnlyToAuthoredDirectionalWalks(string manifest, int expectedFps)
+    {
+        var root = CreateRoot();
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "skin.json"), manifest);
+            foreach (var action in new[] { "WalkRight", "Walk", "RunLeft" })
+            {
+                Directory.CreateDirectory(Path.Combine(root, action));
+                File.WriteAllText(Path.Combine(root, action, "0.png"), "fixture");
+            }
+            var clips = new AnimationLoader(root).Load();
+            Assert.Equal(expectedFps, clips[AnimationKind.WalkRight].FramesPerSecond);
+            Assert.True(clips[AnimationKind.WalkLeft].IsFallback);
+            Assert.Equal(15, clips[AnimationKind.WalkLeft].FramesPerSecond);
+            Assert.Equal(10, clips[AnimationKind.Walk].FramesPerSecond);
+            Assert.Equal(12, clips[AnimationKind.RunLeft].FramesPerSecond);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
     [Fact]
     public void Load_NaturallySortsPngsAndIgnoresOtherFiles()
     {

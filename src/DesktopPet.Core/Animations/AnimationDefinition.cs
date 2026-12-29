@@ -32,12 +32,13 @@ public static class AnimationDefinition
     };
 
     public static AnimationClip CreateClip(AnimationKind kind,
-        IReadOnlyList<AnimationFrame> frames, bool isFallback = false)
+        IReadOnlyList<AnimationFrame> frames, bool isFallback = false, int? walkFps = null)
     {
         var (framesPerSecond, playback) = kind switch
         {
-            // Eight video-guided phases span a 16/30-second reference stride.
-            AnimationKind.WalkLeft or AnimationKind.WalkRight => (15d, AnimationPlayback.Loop),
+            // A directional rate belongs to the authored poses, never to a generic fallback.
+            AnimationKind.WalkLeft or AnimationKind.WalkRight =>
+                (isFallback ? 15d : walkFps ?? 15d, AnimationPlayback.Loop),
             AnimationKind.Walk => (10d, AnimationPlayback.Loop),
             AnimationKind.RunLeft or AnimationKind.RunRight => (12d, AnimationPlayback.Loop),
             AnimationKind.CarryLeft or AnimationKind.CarryRight => (10d, AnimationPlayback.Loop),

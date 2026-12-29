@@ -109,9 +109,13 @@ internal static class P5WindowsChecks
         File.Copy(files.PortraitPath,Path.Combine(evidence,"pet-portrait.png"),true);
         var assets=Path.Combine(AppContext.BaseDirectory,"Assets","Pet");
         var clips=new DesktopPet.Animations.AnimationLoader(assets).Load();
-        Probe(clips[DesktopPet.Animations.AnimationKind.WalkLeft].Frames.Count==8 &&
-            clips[DesktopPet.Animations.AnimationKind.WalkRight].Frames.Count==8,
-            "runtime loads eight video-guided walking frames in each direction without stale originals");
+        foreach (var walking in new[] { PetState.WalkingLeft, PetState.WalkingRight })
+        {
+            var walk = clips[DesktopPet.Animations.AnimationDefinition.ForState(walking)];
+            Probe(walk.Frames.Count == 72 && walk.FrameInterval == TimeSpan.FromMilliseconds(20) &&
+                walk.Playback == DesktopPet.Animations.AnimationPlayback.Loop && !walk.IsFallback,
+                $"{walking} has a 72-frame, 1.44-second authored loop");
+        }
         var settings = new SettingsWindow(controller.Settings);
         void UpdateSettingsPlay() => settings.SetPlayStatus(controller.PlayStatus,controller.IsPlaying);
         controller.PlayStatusChanged += UpdateSettingsPlay;

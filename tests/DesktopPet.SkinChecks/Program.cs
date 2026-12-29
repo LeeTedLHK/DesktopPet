@@ -383,7 +383,8 @@ static void TruncatedPng(TestWorkspace w)
 static void BadManifest(TestWorkspace w)
 {
     w.Frame("Idle/idle.png");
-    foreach (var manifest in new[] { "{", "[]", "{\"name\":12}", "{\"name\":\"\\n\"}" })
+    foreach (var manifest in new[] { "{", "[]", "{\"name\":12}", "{\"name\":\"\\n\"}",
+        "{\"walkFps\":0}", "{\"walkFps\":61}", "{\"walkFps\":2.5}", "{\"walkFps\":\"fast\"}" })
     {
         File.WriteAllText(Path.Combine(w.Source, "skin.json"), manifest);
         Reject(() => w.Catalog().ImportFolder(w.Source));

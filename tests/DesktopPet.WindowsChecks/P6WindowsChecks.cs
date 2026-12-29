@@ -141,7 +141,7 @@ internal static class P6WindowsChecks
             foreach (var name in new[] { "WalkLeft", "WalkRight", "RunLeft", "RunRight" })
             {
                 var clip = clips[Enum.Parse<AnimationKind>(name)];
-                var expectedFrames = 8;
+                var expectedFrames = name.StartsWith("Walk", StringComparison.Ordinal) ? 72 : 8;
                 check(clip.Frames.Count == expectedFrames && !clip.IsFallback,
                     $"published {name} contains exactly {expectedFrames} generated frames");
             }

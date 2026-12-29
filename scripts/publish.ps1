@@ -1,7 +1,7 @@
 ﻿param(
     [switch]$SelfContained,
-    [string]$OutputDirectory = 'artifacts/publish/p23-win-x64',
-    [string]$ArchiveName = 'DesktopPet-P23-win-x64.zip'
+    [string]$OutputDirectory = 'artifacts/publish/p24-win-x64',
+    [string]$ArchiveName = 'DesktopPet-P24-win-x64.zip'
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\package-validation.ps1"
@@ -40,7 +40,7 @@ try {
         }
         $taskOutputParent = Split-Path -Parent $taskOutput
         New-Item -ItemType Directory -Path $taskOutputParent -Force | Out-Null
-        $taskStageRoot = Join-Path $taskOutputParent ('.p23-stage-' + [Guid]::NewGuid().ToString('N'))
+        $taskStageRoot = Join-Path $taskOutputParent ('.p24-stage-' + [Guid]::NewGuid().ToString('N'))
         $taskStage = Join-Path $taskStageRoot ([IO.Path]::GetFileName($taskOutput))
         if ($SelfContained) {
             dotnet publish src/DesktopPet/DesktopPet.csproj -c Release -r win-x64 --self-contained true -p:PublishTrimmed=false -o $taskStage
@@ -84,7 +84,7 @@ try {
         $taskPromoted = $false
         try {
             if (Test-Path -LiteralPath $taskOutput) {
-                $taskPrevious = Join-Path $taskOutputParent ('.p23-previous-' + [Guid]::NewGuid().ToString('N'))
+                $taskPrevious = Join-Path $taskOutputParent ('.p24-previous-' + [Guid]::NewGuid().ToString('N'))
                 Move-TaskPublishDirectory $taskOutput $taskPrevious
             }
             Move-TaskPublishDirectory $taskStage $taskOutput
@@ -96,7 +96,7 @@ try {
             else { [IO.File]::Move($taskArchiveStage, $taskArchive) }
         } catch {
             if ($taskPromoted) {
-                $taskFailed = Join-Path $taskOutputParent ('.p23-failed-' + [Guid]::NewGuid().ToString('N'))
+                $taskFailed = Join-Path $taskOutputParent ('.p24-failed-' + [Guid]::NewGuid().ToString('N'))
                 Move-TaskPublishDirectory $taskOutput $taskFailed
             }
             if ($taskPrevious -and (Test-Path -LiteralPath $taskPrevious) -and -not (Test-Path -LiteralPath $taskOutput)) {
@@ -107,7 +107,7 @@ try {
         if ($taskPrevious) {
             $taskPreviousResolved = [IO.Path]::GetFullPath($taskPrevious)
             if (-not $taskPreviousResolved.StartsWith($taskPublishPrefix, [StringComparison]::OrdinalIgnoreCase) -or
-                -not ([IO.Path]::GetFileName($taskPreviousResolved).StartsWith('.p23-previous-'))) {
+                -not ([IO.Path]::GetFileName($taskPreviousResolved).StartsWith('.p24-previous-'))) {
                 throw 'Refusing an unverified previous build path.'
             }
             Write-Host "Previous build retained: $taskPreviousResolved"

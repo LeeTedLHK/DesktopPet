@@ -4,7 +4,7 @@
     256
   ],
   "coordinate_space": "normalized image coordinates of mouth contact point; app offsets toy center slightly outward/downward",
-  "source": "visually measured from reviewed P7 256px generated frames; metadata does not change raster pixels; Feeding contacts remeasured from reference-based P13 frames",
+  "source": "visually measured from reviewed P7 256px generated frames; Feeding contacts remeasured from P13 frames and turn endpoints from P24 walking frames",
   "actions": {
     "CarryLeft": [
       {
@@ -265,8 +265,8 @@
     "TurnLeft": [
       {
         "frame": 0,
-        "x": 0.8125,
-        "y": 0.5
+        "x": 0.765625,
+        "y": 0.484375
       },
       {
         "frame": 1,
@@ -280,15 +280,15 @@
       },
       {
         "frame": 3,
-        "x": 0.1875,
-        "y": 0.515625
+        "x": 0.23046875,
+        "y": 0.484375
       }
     ],
     "TurnRight": [
       {
         "frame": 0,
-        "x": 0.20703125,
-        "y": 0.515625
+        "x": 0.23046875,
+        "y": 0.484375
       },
       {
         "frame": 1,
@@ -302,8 +302,8 @@
       },
       {
         "frame": 3,
-        "x": 0.83984375,
-        "y": 0.51953125
+        "x": 0.765625,
+        "y": 0.484375
       }
     ],
     "Feeding": [
