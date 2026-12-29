@@ -21,6 +21,8 @@ public partial class SettingsWindow : Window
     private sealed record JournalChoice(string Label, object? Value);
     private bool _petAvailable = true;
     private bool _fullscreenSuppressed;
+    private string? _previewPath;
+    private DateTime _previewLastWriteUtc;
     public event Action<AppSettings>? SettingsEdited;
     public event Action? FocusStartRequested;
     public event Action? FocusPauseRequested;
@@ -128,8 +130,9 @@ public partial class SettingsWindow : Window
         SleepStartCombo.IsEnabled = settings.NightSleepEnabled;
         SleepEndCombo.IsEnabled = settings.NightSleepEnabled;
         var animationSpeed = settings.Normalize().AnimationSpeedMultiplier;
-        AnimationSpeedCombo.ItemsSource = Enumerable.Range(1, 12).Select(step => step / 4d)
-            .Append(animationSpeed).Distinct().Order().ToArray();
+        if (AnimationSpeedCombo.ItemsSource is not IEnumerable<double> speeds || !speeds.Contains(animationSpeed))
+            AnimationSpeedCombo.ItemsSource = Enumerable.Range(1, 12).Select(step => step / 4d)
+                .Append(animationSpeed).Distinct().Order().ToArray();
         AnimationSpeedCombo.SelectedItem = animationSpeed;
         ScaleSlider.Value = settings.PetScale * 100;
         ScaleLabel.Text = $"{settings.PetScale * 100:0}%";
@@ -141,7 +144,10 @@ public partial class SettingsWindow : Window
     }
 
     public void SetMonitorChoices(IReadOnlyList<MonitorInfo> monitors)
-    { _loading = true; MonitorCombo.ItemsSource = monitors; MonitorCombo.SelectedValue = _settings.SelectedMonitorId; _loading = false; }
+    {
+        if (ReferenceEquals(MonitorCombo.ItemsSource, monitors)) return;
+        _loading = true; MonitorCombo.ItemsSource = monitors; MonitorCombo.SelectedValue = _settings.SelectedMonitorId; _loading = false;
+    }
     public void SetSkinChoices(IReadOnlyList<SkinInfo> skins)
     { _loading = true; SkinCombo.ItemsSource = skins; SkinCombo.SelectedValue = _settings.SelectedSkinId; _loading = false; UpdateSkinPreview(); }
     public void SetStartupStatus(string status) => StartupStatus.Text = status;
@@ -213,17 +219,26 @@ public partial class SettingsWindow : Window
     }
     private void UpdateSkinPreview()
     {
-        SkinPreview.Source = null;
-        if (SkinCombo.SelectedItem is not SkinInfo skin) return;
+        if (SkinCombo.SelectedItem is not SkinInfo skin)
+        { SkinPreview.Source = null; _previewPath = null; return; }
         SkinDetails.Text = skin.MissingActions.Count == 0 ? "动作齐全" : "缺少动作，将使用备用帧：" + string.Join("、", skin.MissingActions);
-        if (skin.PreviewPath is null) return;
+        if (skin.PreviewPath is null) { SkinPreview.Source = null; _previewPath = null; return; }
         try
         {
+            var writtenUtc = File.GetLastWriteTimeUtc(skin.PreviewPath);
+            if (SkinPreview.Source is not null && _previewPath == skin.PreviewPath && _previewLastWriteUtc == writtenUtc) return;
+            SkinPreview.Source = null;
+            _previewPath = null;
             var source = new BitmapImage(); source.BeginInit(); source.CacheOption = BitmapCacheOption.OnLoad;
+            source.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
             source.DecodePixelWidth = 256; source.UriSource = new Uri(skin.PreviewPath); source.EndInit(); source.Freeze();
             SkinPreview.Source = source;
+            _previewPath = skin.PreviewPath;
+            _previewLastWriteUtc = writtenUtc;
         }
-        catch (Exception ex) when (ex is IOException or System.IO.FileFormatException or NotSupportedException or ArgumentException) { SkinDetails.Text += "（预览无法读取）"; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or
+            System.IO.FileFormatException or NotSupportedException or ArgumentException)
+        { SkinPreview.Source = null; _previewPath = null; SkinDetails.Text += "（预览无法读取）"; }
     }
 
     public void ShowSaveResult(bool saved) => SaveStatus.Text = saved
@@ -319,13 +334,15 @@ public partial class SettingsWindow : Window
     }
     private static void MinutesOptions(ComboBox combo, int[] options, int selected)
     {
-        combo.ItemsSource = options.Append(selected).Distinct().Order().ToArray();
+        if (combo.ItemsSource is not IEnumerable<int> current || !current.Contains(selected))
+            combo.ItemsSource = options.Append(selected).Distinct().Order().ToArray();
         combo.ItemStringFormat = "{0} 分钟";
         combo.SelectedItem = selected;
     }
     private static void PercentOptions(ComboBox combo, int min, int max, double selected)
     {
-        combo.ItemsSource = Enumerable.Range(min, max - min + 1).Select(i => (double)i).Append(selected).Distinct().Order().ToArray();
+        if (combo.ItemsSource is not IEnumerable<double> current || !current.Contains(selected))
+            combo.ItemsSource = Enumerable.Range(min, max - min + 1).Select(i => (double)i).Append(selected).Distinct().Order().ToArray();
         combo.SelectedItem = selected;
     }
     private void UpdateCompanionControls()

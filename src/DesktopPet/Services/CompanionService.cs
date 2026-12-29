@@ -8,6 +8,7 @@ namespace DesktopPet.Services;
 public sealed class CompanionService : IDisposable
 {
     private readonly DispatcherTimer _timer;
+    private readonly TimeProvider _timeProvider;
     private readonly PetProfileService _profiles;
     private readonly CareTracker _care;
     private readonly ReminderScheduler _reminders = new();
@@ -19,7 +20,7 @@ public sealed class CompanionService : IDisposable
     private bool _disposed;
     public PetProfile Profile => _care.Profile with { Journal = Journal.Profile.Journal };
     public JournalTracker Journal { get; }
-    public FocusTimer Focus { get; } = new();
+    public FocusTimer Focus { get; }
     public bool IsQuietFocusActive => _options.FocusQuietEnabled && Focus.Phase == FocusPhase.Focus && !Focus.IsPaused;
     public DateTimeOffset? HealthSnoozedUntil => _reminders.HealthSnoozedUntil;
     public bool LastSaveSucceeded { get; private set; } = true;
@@ -28,14 +29,16 @@ public sealed class CompanionService : IDisposable
     public event Action<bool>? ProfileSaved;
 
     public CompanionService(Dispatcher dispatcher, PetProfileService profiles, AppSettings options,
-        Func<bool> visible, Func<bool> sleeping, Func<bool> canDeliver)
+        Func<bool> visible, Func<bool> sleeping, Func<bool> canDeliver, TimeProvider? timeProvider = null)
     {
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        Focus = new FocusTimer(_timeProvider);
         _profiles = profiles;
         _options = options.Normalize();
         _visible = visible;
         _sleeping = sleeping;
         _canDeliver = canDeliver;
-        var now = DateTimeOffset.UtcNow;
+        var now = _timeProvider.GetUtcNow();
         _lastSave = now;
         _care = new(profiles.Load(), now);
         Journal = new(_care.Profile, _options.JournalEnabled, now.ToLocalTime());
@@ -44,7 +47,7 @@ public sealed class CompanionService : IDisposable
         _timer.Tick += OnTick;
         _timer.Start();
     }
-    private void OnTick(object? sender, EventArgs e) => Advance(DateTimeOffset.UtcNow);
+    private void OnTick(object? sender, EventArgs e) => Advance(_timeProvider.GetUtcNow());
     public void Advance(DateTimeOffset now)
     {
         if (_disposed) return;
@@ -60,7 +63,7 @@ public sealed class CompanionService : IDisposable
     public void UpdateSettings(AppSettings options)
     {
         if (_disposed) return;
-        var now = DateTimeOffset.UtcNow;
+        var now = _timeProvider.GetUtcNow();
         _care.Advance(now, _options.GrowthEnabled && _visible(), _sleeping());
         _options = options.Normalize();
         Journal.UpdateSettings(_options.JournalEnabled, now.ToLocalTime());
@@ -70,7 +73,7 @@ public sealed class CompanionService : IDisposable
     public void RecordInteraction(bool feeding, bool petting = true)
     {
         if (_disposed) return;
-        var now = DateTimeOffset.UtcNow;
+        var now = _timeProvider.GetUtcNow();
         _care.Advance(now, _options.GrowthEnabled && _visible(), _sleeping());
         if (feeding) _care.Feed(now, _options.GrowthEnabled);
         else _care.Pet(now, _options.GrowthEnabled);
@@ -81,7 +84,7 @@ public sealed class CompanionService : IDisposable
     public void RecordHome()
     {
         if (_disposed) return;
-        var now = DateTimeOffset.UtcNow;
+        var now = _timeProvider.GetUtcNow();
         Journal.Record(JournalAction.Home, now.ToLocalTime());
         Save(now); Changed?.Invoke();
     }
@@ -89,13 +92,13 @@ public sealed class CompanionService : IDisposable
     {
         if (_disposed || Focus.IsActive) return;
         _reminders.ClearFocus();
-        Focus.Start(DateTimeOffset.UtcNow, _options.FocusMinutes, _options.BreakMinutes);
+        Focus.Start(_timeProvider.GetUtcNow(), _options.FocusMinutes, _options.BreakMinutes);
         Changed?.Invoke();
     }
     public void ToggleFocusPause()
     {
         if (_disposed || !Focus.IsActive) return;
-        var now = DateTimeOffset.UtcNow;
+        var now = _timeProvider.GetUtcNow();
         if (Focus.IsPaused) Focus.Resume(now);
         else QueueTransition(Focus.Pause(now), now);
         Changed?.Invoke();
@@ -110,13 +113,13 @@ public sealed class CompanionService : IDisposable
     public void SnoozeHealthReminders(int minutes)
     {
         if (_disposed) return;
-        _reminders.SnoozeHealth(DateTimeOffset.UtcNow, minutes);
+        _reminders.SnoozeHealth(_timeProvider.GetUtcNow(), minutes);
         Changed?.Invoke();
     }
     public void ResumeHealthReminders()
     {
         if (_disposed) return;
-        _reminders.ResumeHealth(DateTimeOffset.UtcNow);
+        _reminders.ResumeHealth(_timeProvider.GetUtcNow());
         Changed?.Invoke();
     }
     private void QueueTransition(FocusPhase? phase, DateTimeOffset now)
@@ -131,7 +134,7 @@ public sealed class CompanionService : IDisposable
     }
     public void Save(DateTimeOffset? now = null)
     {
-        _lastSave = now ?? DateTimeOffset.UtcNow;
+        _lastSave = now ?? _timeProvider.GetUtcNow();
         LastSaveSucceeded = _profiles.Save(Profile);
         ProfileSaved?.Invoke(LastSaveSucceeded);
     }

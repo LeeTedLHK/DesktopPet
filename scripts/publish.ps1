@@ -1,16 +1,23 @@
 ﻿param(
     [switch]$SelfContained,
-    [string]$OutputDirectory = 'artifacts/publish/p22-win-x64',
-    [string]$ArchiveName = 'DesktopPet-P22-win-x64.zip'
+    [string]$OutputDirectory = 'artifacts/publish/p23-win-x64',
+    [string]$ArchiveName = 'DesktopPet-P23-win-x64.zip'
 )
 $ErrorActionPreference = 'Stop'
-function Rename-TaskPublishDirectory {
-    param([string]$Source, [string]$NewLeaf)
+. "$PSScriptRoot\package-validation.ps1"
+function Move-TaskPublishDirectory {
+    param([string]$Source, [string]$Destination)
+    $taskMoveSource = [IO.Path]::GetFullPath($Source)
+    $taskMoveTarget = [IO.Path]::GetFullPath($Destination)
+    if (-not $taskMoveSource.StartsWith($taskPublishPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+        -not $taskMoveTarget.StartsWith($taskPublishPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Refusing a directory move outside artifacts/publish/.'
+    }
     # A recently published EXE can temporarily hold a directory handle while
     # Windows indexes/scans it. Retry the same rename; never merge directories.
     for ($taskAttempt = 0; $taskAttempt -lt 24; $taskAttempt++) {
         try {
-            Rename-Item -LiteralPath $Source -NewName $NewLeaf -ErrorAction Stop
+            [IO.Directory]::Move($taskMoveSource, $taskMoveTarget)
             return
         } catch {
             if ($taskAttempt -eq 23) { throw }
@@ -28,9 +35,13 @@ try {
         if (-not $taskOutput.StartsWith($taskPublishPrefix, [StringComparison]::OrdinalIgnoreCase)) {
             throw 'OutputDirectory must be a child directory of this workspace artifacts/publish/.'
         }
+        if ([IO.Path]::GetFileName($ArchiveName) -ne $ArchiveName -or -not $ArchiveName.EndsWith('.zip')) {
+            throw 'ArchiveName must be a ZIP file name without directory components.'
+        }
         $taskOutputParent = Split-Path -Parent $taskOutput
         New-Item -ItemType Directory -Path $taskOutputParent -Force | Out-Null
-        $taskStage = Join-Path $taskOutputParent ('.p22-stage-' + [Guid]::NewGuid().ToString('N'))
+        $taskStageRoot = Join-Path $taskOutputParent ('.p23-stage-' + [Guid]::NewGuid().ToString('N'))
+        $taskStage = Join-Path $taskStageRoot ([IO.Path]::GetFileName($taskOutput))
         if ($SelfContained) {
             dotnet publish src/DesktopPet/DesktopPet.csproj -c Release -r win-x64 --self-contained true -p:PublishTrimmed=false -o $taskStage
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -65,27 +76,38 @@ try {
         if (-not (Test-Path -LiteralPath (Join-Path $taskStage 'DesktopPet.exe'))) {
             throw 'Publish finished without DesktopPet.exe.'
         }
+        $taskArchive = Join-Path (Join-Path (Get-Location) 'artifacts') $ArchiveName
+        $taskArchiveStage = Join-Path (Split-Path -Parent $taskArchive) ('.package-' + [Guid]::NewGuid().ToString('N') + '.zip')
+        Compress-Archive -LiteralPath $taskStage -DestinationPath $taskArchiveStage -CompressionLevel Optimal
+        Test-DesktopPetPackage -OutputDirectory $taskStage -ArchivePath $taskArchiveStage
         $taskPrevious = $null
-        if (Test-Path -LiteralPath $taskOutput) {
-            $taskPrevious = Join-Path $taskOutputParent ('.p22-previous-' + [Guid]::NewGuid().ToString('N'))
-            Rename-TaskPublishDirectory $taskOutput ([IO.Path]::GetFileName($taskPrevious))
-        }
-        try { Rename-TaskPublishDirectory $taskStage ([IO.Path]::GetFileName($taskOutput)) }
-        catch {
-            if ($taskPrevious -and -not (Test-Path -LiteralPath $taskOutput)) {
-                Rename-TaskPublishDirectory $taskPrevious ([IO.Path]::GetFileName($taskOutput))
+        $taskPromoted = $false
+        try {
+            if (Test-Path -LiteralPath $taskOutput) {
+                $taskPrevious = Join-Path $taskOutputParent ('.p23-previous-' + [Guid]::NewGuid().ToString('N'))
+                Move-TaskPublishDirectory $taskOutput $taskPrevious
+            }
+            Move-TaskPublishDirectory $taskStage $taskOutput
+            $taskPromoted = $true
+            # PowerShell binds $null to an empty string here; File.Replace needs a CLR null backup path.
+            if (Test-Path -LiteralPath $taskArchive) {
+                [IO.File]::Replace($taskArchiveStage, $taskArchive, [System.Management.Automation.Language.NullString]::Value)
+            }
+            else { [IO.File]::Move($taskArchiveStage, $taskArchive) }
+        } catch {
+            if ($taskPromoted) {
+                $taskFailed = Join-Path $taskOutputParent ('.p23-failed-' + [Guid]::NewGuid().ToString('N'))
+                Move-TaskPublishDirectory $taskOutput $taskFailed
+            }
+            if ($taskPrevious -and (Test-Path -LiteralPath $taskPrevious) -and -not (Test-Path -LiteralPath $taskOutput)) {
+                Move-TaskPublishDirectory $taskPrevious $taskOutput
             }
             throw
         }
-        if ([IO.Path]::GetFileName($ArchiveName) -ne $ArchiveName -or -not $ArchiveName.EndsWith('.zip')) {
-            throw 'ArchiveName must be a ZIP file name without directory components.'
-        }
-        $taskArchive = Join-Path (Join-Path (Get-Location) 'artifacts') $ArchiveName
-        Compress-Archive -LiteralPath $taskOutput -DestinationPath $taskArchive -CompressionLevel Optimal -Force
         if ($taskPrevious) {
             $taskPreviousResolved = [IO.Path]::GetFullPath($taskPrevious)
             if (-not $taskPreviousResolved.StartsWith($taskPublishPrefix, [StringComparison]::OrdinalIgnoreCase) -or
-                -not ([IO.Path]::GetFileName($taskPreviousResolved).StartsWith('.p22-previous-'))) {
+                -not ([IO.Path]::GetFileName($taskPreviousResolved).StartsWith('.p23-previous-'))) {
                 throw 'Refusing an unverified previous build path.'
             }
             Write-Host "Previous build retained: $taskPreviousResolved"

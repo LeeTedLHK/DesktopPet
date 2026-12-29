@@ -57,9 +57,10 @@ internal static class Program
         var pet = new PetWindow(logger);
         using var screen = new ScreenBoundsService(app.Dispatcher);
         var companionNavigation = false;
+        var companionClock = new ManualTimeProvider(DateTimeOffset.UtcNow);
         using var controller = new PetController(pet, screen, new SettingsService(temporary, logger),
             new AppSettings { AutoBehaviorEnabled = false, NightSleepEnabled = false, PreciseHitTestEnabled = false }, () => { }, () => { },
-            () => companionNavigation = true);
+            () => companionNavigation = true, companionClock);
         var state = Field<PetStateMachine>(controller, "_state");
         var surface = Field<FrameworkElement>(pet, "PetSurface");
         try
@@ -272,7 +273,7 @@ internal static class Program
 
             Field<MenuItem>(pet, "CompanionItem").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             Check(companionNavigation, "pet status menu uses companion navigation callback");
-            P3WindowsChecks.Run(controller, pet, screen, Check, Pump, Render, evidence);
+            P3WindowsChecks.Run(controller, pet, screen, Check, Pump, Render, evidence, companionClock);
             P4WindowsChecks.Run(controller, pet, screen, Check, Pump, Render, evidence);
             P5WindowsChecks.Run(controller, pet, screen, Check, Pump, Render, evidence);
             P6WindowsChecks.Run(controller, pet, screen, Check, Pump, Render, evidence);
@@ -288,28 +289,10 @@ internal static class Program
             P15DiaryFocusChecks.Run(controller, pet, Check, Pump, Render, evidence);
             P16NaturalActionChecks.Run(controller, pet, Check, Pump);
             P17VisualMotionChecks.Run(controller, pet, Check, Pump, Render, evidence);
-            using var hotkeys = new GlobalHotkeyService(controller.ToggleVisibility, controller.ToggleClickThrough, logger);
-            hotkeys.SetEnabled(true);
-            Check(!hotkeys.Status.Contains("失败"), "global hotkeys register");
-            var source = Field<HwndSource>(hotkeys, "_source");
-            PostMessage(source.Handle, 0x0312, new IntPtr(1), IntPtr.Zero);
-            Pump(100);
-            Check(!controller.WantsPetVisible && !pet.IsVisible, "WM_HOTKEY hides pet");
-            PostMessage(source.Handle, 0x0312, new IntPtr(1), IntPtr.Zero);
-            Pump(100);
-            Check(controller.WantsPetVisible && pet.IsVisible, "WM_HOTKEY shows pet");
-            PostMessage(source.Handle, 0x0312, new IntPtr(2), IntPtr.Zero);
-            Pump(100);
-            Check(controller.Settings.ClickThrough, "WM_HOTKEY toggles click-through");
-            hotkeys.SetEnabled(false);
-            Check(RegisterHotKey(IntPtr.Zero, 77, 0x4003, 0x50), "disabling releases native shortcut");
-            hotkeys.SetEnabled(true);
-            Check(hotkeys.Status.Contains("Ctrl+Alt+P") && hotkeys.Status.Contains("失败"), "hotkey conflicts are visible");
-            UnregisterHotKey(IntPtr.Zero, 77);
-            hotkeys.SetEnabled(false);
+            var skipped = HotkeyChecks.Run(controller, pet, logger, Check, Pump);
 
             var settings = new SettingsWindow(controller.Settings);
-            settings.SetRuntimeStatus(hotkeys.Status);
+            settings.SetRuntimeStatus("快捷键检查完成");
             settings.Show();
             Pump(100);
             Render(settings, Path.Combine(evidence, "settings-top.png"));
@@ -330,7 +313,7 @@ internal static class Program
                 "dispose stops context polling");
             Check(!Field<DispatcherTimer>(controller, "_interactionTimer").IsEnabled, "dispose stops interaction watchdog");
             Check(!Field<DispatcherTimer>(controller.Companion, "_timer").IsEnabled, "dispose stops companion timer");
-            Console.WriteLine($"{_passed} Windows integration checks passed.");
+            Console.WriteLine($"{_passed} Windows integration checks passed; {skipped} native shortcut registration checks skipped.");
             return 0;
         }
         catch (Exception error)
@@ -364,7 +347,4 @@ internal static class Program
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
     [StructLayout(LayoutKind.Sequential)] private struct NativePoint { public int X; public int Y; }
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out NativePoint point);
-    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
-    [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
-    [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr window, int id);
 }

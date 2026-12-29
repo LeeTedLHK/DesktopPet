@@ -12,13 +12,18 @@ public sealed class JournalTracker
     {
         ArgumentNullException.ThrowIfNull(profile);
         Profile = profile.Normalize();
-        if (JournalState.ValidTime(now)) Profile = Profile with { Journal = Profile.Journal.Normalize(now) };
+        // Stored dates describe when entries were recorded. A clock/time-zone correction
+        // can make them later than today; only live cooldown stamps need rebasing.
+        if (JournalState.ValidTime(now)) Profile = Profile with
+        {
+            Journal = Profile.Journal with { LastActions = JournalState.BoundActions(Profile.Journal.LastActions, now) }
+        };
         _enabled = enabled;
         Visit(now);
     }
 
     public PetProfile Profile { get; private set; }
-    public IReadOnlyList<JournalEntry> Entries => Profile.Journal.Entries;
+    public IReadOnlyList<JournalEntry> Entries => Array.AsReadOnly(Profile.Journal.Entries.OrderBy(entry => entry.AtUtc).ToArray());
     public IReadOnlyList<JournalAchievement> Achievements => JournalPolicy.Achievements(Profile.Journal);
 
     public void UpdateSettings(bool enabled, DateTimeOffset now)

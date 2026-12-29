@@ -81,9 +81,12 @@ public sealed class SkinCatalog
         var source = Path.GetFullPath(path);
         RejectLinkedAncestors(source);
         using var stream = File.OpenRead(source);
+        var declaredEntries = ZipArchiveLimits.Validate(stream, MaxFrames + Kinds.Length + 3);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
         if (archive.Entries.Count > MaxFrames + Kinds.Length + 3)
             throw new InvalidDataException("Skin archive has too many frame or directory entries.");
+        if (archive.Entries.Count != declaredEntries)
+            throw new InvalidDataException("Skin ZIP entry count does not match its summary.");
         var entries = archive.Entries.Select(entry =>
         {
             var parts = ParseArchivePath(entry.FullName);

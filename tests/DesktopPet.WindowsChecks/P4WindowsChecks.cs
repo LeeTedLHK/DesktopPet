@@ -137,7 +137,8 @@ internal static class P4WindowsChecks
         worldTick.Interval=TimeSpan.FromSeconds(30); // Hold the next world tick until both real Popup events dispatch.
         controller.ThrowToy(ToyKind.Ball);
         var petMenu=(System.Windows.Controls.ContextMenu)pet.FindName("PetMenu");
-        petMenu.IsOpen=true; pump(20); petMenu.IsOpen=false; pump(20);
+        WindowsWait.SetMenuOpen(petMenu, true, pump);
+        WindowsWait.SetMenuOpen(petMenu, false, pump);
         check(world.IsMoving && world.IsToyVisible && !decision.IsEnabled,
             "opening and immediately closing pet menu resumes chase without an automatic timer race");
         controller.StopPlay();

@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/ManualTimeProvider.cs" Link="ManualTimeProvider.cs" />
     <ProjectReference Include="../../src/DesktopPet.Core/DesktopPet.Core.csproj" />
   </ItemGroup>
 </Project>

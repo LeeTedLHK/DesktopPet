@@ -82,15 +82,18 @@ internal static class P14ReminderChecks
             Tick(scheduler, Now.AddMinutes(49), true)?.Kind == ReminderKind.Rest,
             "P14 health delivery after snooze preserves ordering and two minute spacing");
 
-        var focus = new FocusTimer();
+        var focusClock = new ManualTimeProvider(Now);
+        var focus = new FocusTimer(focusClock);
         var transitions = new ReminderScheduler();
         focus.Start(Now, 1, 1);
         Snooze(transitions, Now, 60);
+        focusClock.Advance(TimeSpan.FromMinutes(1));
         check(focus.Tick(Now.AddMinutes(1)) == FocusPhase.Break,
             "P14 health snooze does not delay the focus to break transition");
         transitions.Enqueue(ReminderKind.FocusFinished, Now.AddMinutes(1));
         check(Tick(transitions, Now.AddMinutes(1), true)?.Kind == ReminderKind.FocusFinished,
             "P14 focus completion notice passes during a health snooze");
+        focusClock.Advance(TimeSpan.FromMinutes(1));
         check(focus.Tick(Now.AddMinutes(2)) == FocusPhase.Completed,
             "P14 health snooze does not delay break completion");
         transitions.Enqueue(ReminderKind.BreakFinished, Now.AddMinutes(2));

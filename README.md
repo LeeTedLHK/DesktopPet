@@ -1,8 +1,12 @@
-# DesktopPet 0.9.13 · 稳定行走头部比例
+# DesktopPet 0.9.14 · 存档与时间安全修复
 
 原生 Windows WPF 比熊桌面宠物。待机、开心、睡觉、摸头等动作统一到小狗参考照片的外形；补上起步、刹停、转身、跳接、捡取和叼回动作。追逐沿桌面地面进行，接到玩具后叼回投掷位置、放下并摇尾巴等待下一次投掷。保留软胶玩具、跟随鼠标散步、宠物拍立得、多屏、皮肤、透明像素点击、小窝、成长日记、养成、提醒与番茄钟。应用完全离线运行。
 
-0.9.13 校准左右行走及起步、停步、转身素材的头部尺寸，减弱动作切换时突然变大的现象。保留原比熊的圆头、垂耳、吐舌、红花项圈和金色铃铛，以及0.9.12修复的前后脚支撑与回收顺序。左右行走各8帧、15fps；素材通过完整帧统一缩放和平移注册头部比例与支撑脚底。生成素材仍有轻微毛边、脸部视角及脚趾细节变化，起步包含自然压身。详见[本轮验收记录](docs/2026-10-05-p22-verification.md)；[此前步态修复](docs/2026-10-05-p21-verification.md)继续保留。
+0.9.14 修复读取失败后默认数据覆盖存档、时区或时钟变化后历史日记被清理、系统时钟回拨后专注倒计时冻结，以及日记文本截断 emoji 后无法导出的问题。皮肤 ZIP 在读取条目前限制元数据开销，发布 ZIP 逐文件校验大小与 SHA-256。设置页复用选项与预览图片，透明像素缓存按需建立。验证结果见[本轮验收记录](docs/2026-10-11-p23-verification.md)。
+
+照料刷新只归一化照料数值，避免每秒重复处理历史日记；在200条日记、500次刷新的测量中，临时分配从约515MB降到88KB。该数值是累计分配量，不代表应用实际占用内存；加载和保存仍校验完整存档。
+
+保留0.9.13校准的左右行走及起步、停步、转身素材头部尺寸，减弱动作切换时突然变大的现象。保留原比熊的圆头、垂耳、吐舌、红花项圈和金色铃铛，以及0.9.12修复的前后脚支撑与回收顺序。左右行走各8帧、15fps；素材通过完整帧统一缩放和平移注册头部比例与支撑脚底。生成素材仍有轻微毛边、脸部视角及脚趾细节变化，起步包含自然压身。详见[此前比例校准记录](docs/2026-10-05-p22-verification.md)；[此前步态修复](docs/2026-10-05-p21-verification.md)继续保留。
 
 保留0.9.8根据 `小球.jpg` 设计的红色橡胶橄榄球、蓝色端带、白色缝线与颗粒纹理，以及小窝软靠边、凹入坐垫、小毯子和布标。开心动作默认约1.6秒，追玩具后的庆祝使用同一时长。
 
@@ -22,9 +26,9 @@
 
 ## 启动
 
-双击 `artifacts/publish/p22-win-x64/DesktopPet.exe`。
+双击 `artifacts/publish/p23-win-x64/DesktopPet.exe`。
 
-分发文件为 `artifacts/DesktopPet-P22-win-x64.zip`。解压后保留整个 `p22-win-x64` 文件夹，包括 `Assets/`、`runtime/` 和 DLL；无需另行安装 .NET。旧版发布目录和压缩包均保留。
+分发文件为 `artifacts/DesktopPet-P23-win-x64.zip`。解压后保留整个 `p23-win-x64` 文件夹，包括 `Assets/`、`runtime/` 和 DLL；无需另行安装 .NET。旧版发布目录和压缩包均保留。
 
 首次显示在主屏右下角，避开任务栏。右键宠物或系统托盘图标打开菜单；托盘图标也可能位于 Windows 的隐藏图标区域。Alt+F4 隐藏宠物；真正退出请使用右键菜单或托盘的“退出”。重复启动会找回已有宠物，第二个实例退出；全屏期间保持临时隐藏。
 
@@ -208,6 +212,13 @@ dotnet run --project src/DesktopPet/DesktopPet.csproj
 
 原有 xUnit：`dotnet test DesktopPet.sln -c Release`，需要 NuGet 测试包。
 
+统一验证入口（构建、xUnit、离线检查、发布包校验及失败回滚测试）：
+
+```powershell
+./scripts/build.ps1
+./scripts/build.ps1 -WindowsIntegration
+```
+
 不依赖下载包的功能检查：
 
 ```powershell
@@ -217,15 +228,20 @@ dotnet run --project src/DesktopPet/DesktopPet.csproj
 
 Windows集成检查短暂创建实际WPF窗口，覆盖原有玩法、数据保存、休息保留、点击穿透，以及日记筛选/保留/日期切换、筛选导出事件、专注预设不打断当前游戏与计时、当前阶段进度及暂停/继续/休息显示。界面渲染保存在 `artifacts/verification/p20-windows/`。运行集成检查前退出真实桌宠，避免全局快捷键冲突。皮肤和日记还有独立离线检查项目。
 
+若快捷键被其他程序占用，集成检查会验证冲突提示，并明确标记无法执行的成功注册检查；其他原生注册错误仍视为失败。
+
 本轮玩法与专注专项已包含在完整Windows集成检查中；实际运行结果和验证范围见本轮验收文档。
 
 构建发布目录与 ZIP：
 
 ```powershell
 ./scripts/publish.ps1
+./scripts/verify-release.ps1
 ```
 
 默认附带本机官方 .NET 10 Core/Desktop 运行时，EXE 仅搜索旁置 `runtime/`。在线构建机也可使用 `./scripts/publish.ps1 -SelfContained` 进行标准自包含发布。
+
+发布时先校验临时 ZIP 的完整文件清单、大小与 SHA-256，再替换正式目录和压缩包。独立校验支持上述两种布局；加 `-StartCheck` 会解压 ZIP 并启动其中的 EXE，检查运行库与重复启动行为。
 
 P22结果与范围见[本轮验收记录](docs/2026-10-05-p22-verification.md)。旧记录：[P21](docs/2026-10-05-p21-verification.md)、[P20](docs/2026-10-05-p20-verification.md)、[P19](docs/2026-10-05-p19-verification.md)、[P18](docs/2026-10-05-p18-verification.md)、[P17](docs/2026-10-05-p17-verification.md)、[P16](docs/2026-10-05-p16-verification.md)、[P15](docs/2026-10-05-p15-verification.md)、[P14](docs/2026-10-05-p14-verification.md)、[P13](docs/2026-10-05-p13-verification.md)、[P12](docs/2026-10-04-p12-verification.md)、[P11](docs/2026-10-04-p11-bowl-verification.md)、[P10](docs/2026-10-04-p10-feeding-verification.md)、[P9](docs/2026-10-04-p9-verification.md)、[P8](docs/2026-10-04-p8-verification.md)、[P7](docs/2026-10-04-p7-verification.md)、[P6](docs/2026-10-03-p6-verification.md)、[P5](docs/2026-10-03-p5-verification.md)、[P4](docs/2026-10-03-p4-verification.md)、[P3](docs/2026-10-03-p3-verification.md)、[P2](docs/2026-10-03-p2-verification.md)、[P1](docs/verification.md)、[原EXE交付](docs/2026-10-02-exe-verification.md)。
 

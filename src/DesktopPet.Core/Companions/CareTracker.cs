@@ -22,7 +22,7 @@ public sealed class CareTracker
         _lastTick = now;
         if (!enabled) return;
         Profile = (Profile with { Fullness = Profile.Fullness - hours * 3,
-            Energy = Profile.Energy + hours * (sleeping ? 12 : -6), UpdatedUtc = now }).Normalize();
+            Energy = Profile.Energy + hours * (sleeping ? 12 : -6), UpdatedUtc = now }).NormalizeCareValues();
     }
 
     public void Pet(DateTimeOffset now, bool enabled) => Reward(now, enabled, 1, false);
@@ -34,6 +34,6 @@ public sealed class CareTracker
         var reward = Profile.LastBondUtc is not { } last || now < last || now - last >= TimeSpan.FromMinutes(1);
         Profile = (Profile with { Affection = Profile.Affection + (reward ? affection : 0),
             Fullness = Profile.Fullness + (feed ? 20 : 0),
-            LastBondUtc = reward ? now : Profile.LastBondUtc, UpdatedUtc = now }).Normalize();
+            LastBondUtc = reward ? now : Profile.LastBondUtc, UpdatedUtc = now }).NormalizeCareValues();
     }
 }

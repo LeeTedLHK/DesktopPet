@@ -11,10 +11,15 @@ public sealed record PetProfile
     public DateTimeOffset? LastBondUtc { get; init; }
     public JournalState Journal { get; init; } = new();
 
-    public PetProfile Normalize() => this with
+    public PetProfile Normalize() => NormalizeCareValues() with
     {
-        Affection = Value(Affection, 20), Fullness = Value(Fullness, 70), Energy = Value(Energy, 80),
         Journal = (Journal ?? new JournalState()).Normalize()
+    };
+
+    // Care updates operate on an already-normalized diary; Normalize still validates the full profile.
+    internal PetProfile NormalizeCareValues() => this with
+    {
+        Affection = Value(Affection, 20), Fullness = Value(Fullness, 70), Energy = Value(Energy, 80)
     };
     private static double Value(double value, double fallback) => double.IsFinite(value) ? Math.Clamp(value, 0, 100) : fallback;
 }

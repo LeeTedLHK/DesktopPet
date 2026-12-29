@@ -4,8 +4,9 @@ public enum FocusPhase { Stopped, Focus, Break, Completed }
 
 public sealed class FocusTimer
 {
+    private readonly TimeProvider _timeProvider;
     private DateTimeOffset _deadline;
-    private DateTimeOffset _observed;
+    private long _resumedAt;
     private TimeSpan _remaining;
     private TimeSpan _duration;
     private TimeSpan _breakDuration;
@@ -14,6 +15,8 @@ public sealed class FocusTimer
     public bool IsActive => Phase is FocusPhase.Focus or FocusPhase.Break;
     public TimeSpan Duration => IsActive ? _duration : TimeSpan.Zero;
     public DateTimeOffset? EstimatedEndUtc => IsActive && !IsPaused ? _deadline.ToUniversalTime() : null;
+
+    public FocusTimer(TimeProvider? timeProvider = null) => _timeProvider = timeProvider ?? TimeProvider.System;
 
     public double Progress(DateTimeOffset now)
     {
@@ -24,7 +27,7 @@ public sealed class FocusTimer
 
     public void Start(DateTimeOffset now, int focusMinutes, int breakMinutes)
     {
-        _observed = now;
+        _resumedAt = _timeProvider.GetTimestamp();
         _duration = TimeSpan.FromMinutes(Math.Clamp(focusMinutes, 1, 120));
         _breakDuration = TimeSpan.FromMinutes(Math.Clamp(breakMinutes, 1, 60));
         _deadline = now + _duration;
@@ -36,18 +39,21 @@ public sealed class FocusTimer
     {
         if (!IsActive) return TimeSpan.Zero;
         if (IsPaused) return _remaining;
-        now = Observe(now);
-        return TimeSpan.FromTicks(Math.Clamp((_deadline - now).Ticks, 0, _duration.Ticks));
+        var remaining = _remaining - _timeProvider.GetElapsedTime(_resumedAt);
+        // Wall time affects the estimate only; clock corrections cannot change elapsed work.
+        _deadline = now + remaining;
+        return TimeSpan.FromTicks(Math.Clamp(remaining.Ticks, 0, _duration.Ticks));
     }
     public FocusPhase? Tick(DateTimeOffset now)
     {
         if (!IsActive || IsPaused) return null;
-        now = Observe(now);
-        if (now < _deadline) return null;
+        if (Remaining(now) > TimeSpan.Zero) return null;
         if (Phase == FocusPhase.Focus)
         {
             Phase = FocusPhase.Break;
             _duration = _breakDuration;
+            _remaining = _duration;
+            _resumedAt = _timeProvider.GetTimestamp();
             _deadline = now + _duration;
         }
         else Phase = FocusPhase.Completed;
@@ -62,14 +68,9 @@ public sealed class FocusTimer
     public void Resume(DateTimeOffset now)
     {
         if (!IsActive || !IsPaused) return;
-        now = Observe(now);
+        _resumedAt = _timeProvider.GetTimestamp();
         _deadline = now + _remaining;
         IsPaused = false;
     }
     public void Stop() { Phase = FocusPhase.Stopped; IsPaused = false; }
-    private DateTimeOffset Observe(DateTimeOffset now)
-    {
-        if (now > _observed) _observed = now;
-        return _observed;
-    }
 }

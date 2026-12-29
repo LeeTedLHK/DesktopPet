@@ -69,11 +69,10 @@ internal static class P12RestAndPollingChecks
 
             Rest(true);
             var homeCount = controller.Companion.Profile.Journal.HomeCount;
-            menu.IsOpen = true;
+            WindowsWait.SetMenuOpen(menu, true, pump);
             Probe(state.State == PetState.Sleeping && !contextTimer.IsEnabled,
                 "P12 opening the dog menu keeps night sleep and pauses automatic decisions");
-            menu.IsOpen = false;
-            pump(80); // ContextMenu.Closed is dispatched by the Popup lifecycle.
+            WindowsWait.SetMenuOpen(menu, false, pump);
             Probe(state.State == PetState.Sleeping && contextTimer.IsEnabled,
                 "P12 closing the dog menu resumes night monitoring without waking the dog");
             pump(650);
@@ -88,8 +87,8 @@ internal static class P12RestAndPollingChecks
             typeof(PetController).GetMethod("OnBoundsChanged", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(controller, null);
             Probe(state.State == PetState.Sleeping && !contextTimer.IsEnabled,
                 "P12 a display bounds refresh keeps tray-menu automatic decisions suspended");
-            menu.IsOpen = true;
-            menu.IsOpen = false;
+            WindowsWait.SetMenuOpen(menu, true, pump);
+            WindowsWait.SetMenuOpen(menu, false, pump);
             pump(80);
             Probe(!contextTimer.IsEnabled,
                 "P12 closing the dog menu cannot resume decisions while the tray menu is still open");
@@ -106,14 +105,14 @@ internal static class P12RestAndPollingChecks
             Probe(state.State == PetState.Idle, "P12 turning off the night schedule still wakes night sleep");
 
             Rest(false);
-            menu.IsOpen = true;
+            WindowsWait.SetMenuOpen(menu, true, pump);
             Probe(state.State == PetState.Sleeping && sleepTimer.IsEnabled,
                 "P12 a daytime nap retains its existing deadline while browsing the dog menu");
             sleepTimer.Interval = TimeSpan.FromMilliseconds(50);
             pump(120);
             Probe(state.State == PetState.Idle && !sleepTimer.IsEnabled && !contextTimer.IsEnabled,
                 "P12 a nap can finish naturally while the menu remains open");
-            menu.IsOpen = false;
+            WindowsWait.SetMenuOpen(menu, false, pump);
             pump(80);
             Probe(state.State == PetState.Idle, "P12 closing a menu does not resurrect a finished nap");
 
@@ -130,7 +129,7 @@ internal static class P12RestAndPollingChecks
         }
         finally
         {
-            menu.IsOpen = false;
+            WindowsWait.SetMenuOpen(menu, false, pump);
             pump(80);
             controller.SetTrayMenuOpen(false);
             controller.ApplySettings(original);

@@ -216,8 +216,10 @@ internal static class Program
             && state.HomeCount == 1_000_000 && state.FocusCompletedCount == 0, "negative and oversized counters normalize to finite bounds");
         Check(state.VisitedDays.SequenceEqual(new[] { new DateOnly(2026, 10, 3), new DateOnly(2026, 10, 4) }),
             "visited dates normalize to valid sorted unique dates");
-        Check(state.Entries.Count == 200 && state.Entries.First().AtUtc == Now.AddSeconds(100).ToUniversalTime(),
-            "oversized unordered diary normalizes to the most recent valid 200 entries");
+        // The JSON array carries recording order; timestamps may reverse after a clock correction.
+        Check(state.Entries.Count == 200 && state.Entries.First().AtUtc == Now.AddSeconds(199).ToUniversalTime()
+            && state.Entries.Last().AtUtc == Now.ToUniversalTime(),
+            "oversized diary retains the last 200 valid input records in recording order");
         Check(state.LastActions.Count == 1 && state.LastActions[0].AtUtc == Now.AddSeconds(1).ToUniversalTime(),
             "cooldown stamps reject malformed enums/dates and merge duplicate actions");
         var nulls = new JournalState { Entries = null!, VisitedDays = null!, LastActions = null! }.Normalize();
@@ -245,8 +247,11 @@ internal static class Program
         var tracker = new JournalTracker(future, true, Now);
         tracker.Record(JournalAction.Petting, Now);
         Check(tracker.Profile.Journal.PettingCount == 1, "future persisted cooldown does not freeze action recording");
-        Check(tracker.Profile.Journal.VisitedDays.SequenceEqual(new[] { new DateOnly(2026, 10, 2), new DateOnly(2026, 10, 3) })
-            && tracker.Entries.All(e => e.AtUtc <= Now), "future persisted visits and entries are removed before recording today");
+        // Historical timestamps can appear future-dated after a clock or time-zone correction.
+        // Only cooldown state is repaired; valid recorded history must survive.
+        Check(tracker.Profile.Journal.VisitedDays.SequenceEqual(new[] { new DateOnly(2026, 10, 2), new DateOnly(2026, 10, 3), new DateOnly(2026, 10, 9) })
+            && tracker.Entries.Any(e => e.Text == "future" && e.AtUtc == Now.AddDays(6).ToUniversalTime()),
+            "clock correction preserves persisted visits and entries while repairing future cooldowns");
         tracker.Record(JournalAction.Petting, Now.AddMinutes(2));
         tracker.Record(JournalAction.Petting, Now.AddMinutes(1));
         tracker.Record(JournalAction.Petting, Now.AddMinutes(1));

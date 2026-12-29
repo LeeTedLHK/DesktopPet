@@ -55,7 +55,7 @@ public sealed class PetController : IDisposable
     public event Action? CompanionChanged;
 
     public PetController(PetWindow window, ScreenBoundsService screen, SettingsService settingsService,
-        AppSettings settings, Action showSettings, Action exit, Action? showCompanion = null)
+        AppSettings settings, Action showSettings, Action exit, Action? showCompanion = null, TimeProvider? timeProvider = null)
     {
         _window = window;
         _screen = screen;
@@ -82,7 +82,7 @@ public sealed class PetController : IDisposable
             new PetProfileService(profileDirectory, new AppLogger(profileDirectory)), Settings,
             () => _state.IsVisible, () => _state.State == PetState.Sleeping,
             () => _state.IsVisible && !_fullscreen && !_menuOpen && !_trayMenuOpen && _pointerOrigin is null &&
-                _interaction is null && _state.State is PetState.Idle or PetState.Paused or PetState.Sleeping);
+                _interaction is null && _state.State is PetState.Idle or PetState.Paused or PetState.Sleeping, timeProvider);
         Companion.Changed += OnCompanionChanged;
         Companion.ReminderRequested += DeliverReminder;
         Companion.ProfileSaved += OnProfileSaved;

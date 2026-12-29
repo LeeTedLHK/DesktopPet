@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Serialization;
 
 namespace DesktopPet.Journal;
@@ -15,54 +16,50 @@ public sealed record JournalState
     public int PlayCount { get; init; }
     public int HomeCount { get; init; }
     public int FocusCompletedCount { get; init; }
+    // Persist recording order so clock corrections cannot change which records expire first.
     public IReadOnlyList<JournalEntry> Entries { get; init; } = Array.Empty<JournalEntry>();
     public IReadOnlyList<JournalActionStamp> LastActions { get; init; } = Array.Empty<JournalActionStamp>();
 
-    public JournalState Normalize() => Normalize(null);
-
-    internal JournalState Normalize(DateTimeOffset? now) => this with
+    public JournalState Normalize() => this with
     {
         PettingCount = Counter(PettingCount), FeedingCount = Counter(FeedingCount),
         PlayCount = Counter(PlayCount), HomeCount = Counter(HomeCount), FocusCompletedCount = Counter(FocusCompletedCount),
-        VisitedDays = BoundDays(VisitedDays ?? Array.Empty<DateOnly>(), now),
-        Entries = BoundEntries(Entries ?? Array.Empty<JournalEntry>(), now),
-        LastActions = BoundActions(LastActions ?? Array.Empty<JournalActionStamp>(), now)
+        VisitedDays = BoundDays(VisitedDays ?? Array.Empty<DateOnly>()),
+        Entries = BoundEntries(Entries ?? Array.Empty<JournalEntry>()),
+        LastActions = BoundActions(LastActions ?? Array.Empty<JournalActionStamp>())
     };
 
     internal static int Counter(int value) => Math.Clamp(value, 0, MaximumCounter);
     internal static bool ValidTime(DateTimeOffset value) => value >= DateTimeOffset.UnixEpoch;
 
-    internal static IReadOnlyList<DateOnly> BoundDays(IEnumerable<DateOnly> values, DateTimeOffset? now = null)
+    internal static IReadOnlyList<DateOnly> BoundDays(IEnumerable<DateOnly> values)
     {
         var days = new SortedSet<DateOnly>();
-        var today = now is { } time ? DateOnly.FromDateTime(time.DateTime) : DateOnly.MaxValue;
         foreach (var day in values)
         {
-            if (day < EarliestDate || day > today) continue;
+            if (day < EarliestDate) continue;
             days.Add(day);
             if (days.Count > MaximumVisitedDays) days.Remove(days.Min);
         }
         return Array.AsReadOnly(days.ToArray());
     }
 
-    internal static IReadOnlyList<JournalEntry> BoundEntries(IEnumerable<JournalEntry> values, DateTimeOffset? now = null)
+    internal static IReadOnlyList<JournalEntry> BoundEntries(IEnumerable<JournalEntry> values)
     {
-        var entries = new List<JournalEntry>(MaximumEntries);
-        var today = now is { } time ? DateOnly.FromDateTime(time.DateTime) : DateOnly.MaxValue;
+        var entries = new Queue<JournalEntry>(MaximumEntries);
         foreach (var entry in values)
         {
-            if (entry is null || !ValidTime(entry.AtUtc) || entry.LocalDate < EarliestDate || entry.LocalDate > today
-                || !Enum.IsDefined(entry.Kind) || (now is { } latest && entry.AtUtc > latest)) continue;
+            if (entry is null || !ValidTime(entry.AtUtc) || entry.LocalDate < EarliestDate
+                || !Enum.IsDefined(entry.Kind)) continue;
             if (entry.Kind == JournalEntryKind.Achievement && !JournalPolicy.IsAchievement(entry.AchievementId)) continue;
             var safe = entry with
             {
                 AtUtc = entry.AtUtc.ToUniversalTime(), Text = SafeText(entry.Text, entry.Kind),
                 AchievementId = entry.Kind == JournalEntryKind.Achievement ? entry.AchievementId : null
             };
-            // Insertion is bounded to 200 items, including when the incoming file is oversized or unordered.
-            var index = entries.FindIndex(existing => existing.AtUtc > safe.AtUtc);
-            if (index < 0) entries.Add(safe); else entries.Insert(index, safe);
-            if (entries.Count > MaximumEntries) entries.RemoveAt(0);
+            // Capacity follows append order, independently of the wall-clock timestamp.
+            if (entries.Count == MaximumEntries) entries.Dequeue();
+            entries.Enqueue(safe);
         }
         return Array.AsReadOnly(entries.ToArray());
     }
@@ -82,7 +79,16 @@ public sealed record JournalState
 
     private static string SafeText(string? value, JournalEntryKind kind)
     {
-        var text = new string((value ?? "").Where(c => !char.IsControl(c)).Take(160).ToArray()).Trim();
+        var builder = new StringBuilder();
+        Span<char> characters = stackalloc char[2];
+        var count = 0;
+        foreach (var rune in (value ?? "").EnumerateRunes())
+        {
+            if (Rune.IsControl(rune)) continue;
+            if (count++ == 160) break;
+            builder.Append(characters[..rune.EncodeToUtf16(characters)]);
+        }
+        var text = builder.ToString().Trim();
         return text.Length > 0 ? text : JournalPolicy.EntryText(kind);
     }
 }

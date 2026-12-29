@@ -129,7 +129,9 @@ internal static class P15DiaryFocusChecks
                     "P15 choosing a preset also preserves paused focus and explicit play");
                 controller.StopPlay(); controller.StopFocus();
                 var now = DateTimeOffset.UtcNow;
-                var model = new FocusTimer(); model.Start(now, 25, 5);
+                var modelClock = new ManualTimeProvider(now);
+                var model = new FocusTimer(modelClock); model.Start(now, 25, 5);
+                modelClock.Advance(TimeSpan.FromMinutes(12.5));
                 settings.SetCompanionStatus(new PetProfile(), model.Phase, false, model.Remaining(now.AddMinutes(12.5)));
                 settings.SetFocusDetails(model, now.AddMinutes(12.5));
                 var progress = (ProgressBar)settings.FindName("FocusProgressBar");
@@ -145,13 +147,18 @@ internal static class P15DiaryFocusChecks
                 Probe(Math.Abs(progress.Value - 50) < .001 && details.Text.Contains("已暂停"),
                     "P15 paused view retains progress and removes the obsolete end-time estimate");
                 pump(60); render(settings, Path.Combine(evidence, "p15-focus-paused.png"));
+                modelClock.AdvanceTo(now.AddMinutes(20));
                 model.Resume(now.AddMinutes(20)); settings.SetFocusDetails(model, now.AddMinutes(20));
                 Probe(Math.Abs(progress.Value - 50) < .001 && details.Text.Contains(model.EstimatedEndUtc!.Value.ToLocalTime().ToString("HH:mm")),
                     "P15 resuming updates the end estimate without resetting elapsed progress");
-                model.Tick(model.EstimatedEndUtc!.Value); settings.SetFocusDetails(model, model.EstimatedEndUtc!.Value.AddMinutes(-5));
+                var focusEnd = model.EstimatedEndUtc!.Value;
+                modelClock.AdvanceTo(focusEnd);
+                model.Tick(focusEnd); settings.SetFocusDetails(model, focusEnd);
                 Probe(model.Phase == FocusPhase.Break && progress.Value == 0 && details.Text.Contains("预计"),
                     "P15 rest starts its own phase progress and duration");
-                model.Tick(model.EstimatedEndUtc!.Value); settings.SetFocusDetails(model, now.AddHours(1));
+                var breakEnd = model.EstimatedEndUtc!.Value;
+                modelClock.AdvanceTo(breakEnd);
+                model.Tick(breakEnd); settings.SetFocusDetails(model, now.AddHours(1));
                 Probe(progress.Value == 100 && !details.Text.Contains("预计"), "P15 completed focus displays full progress without stale deadline");
                 model.Stop(); settings.SetFocusDetails(model, now.AddHours(1));
                 Probe(progress.Value == 0 && !details.Text.Contains(" · 预计 "), "P15 stopping clears progress and deadline");

@@ -13,6 +13,7 @@ public sealed class PetProfileService
         NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
     };
     private readonly AppLogger _logger;
+    private bool _loadFailed;
     public string ProfilePath { get; }
     public PetProfileService(string directory, AppLogger logger)
     {
@@ -21,23 +22,50 @@ public sealed class PetProfileService
     }
     public PetProfile Load()
     {
-        if (!File.Exists(ProfilePath)) return new();
+        _loadFailed = true;
         try
         {
-            using var stream = File.OpenRead(ProfilePath);
-            return (JsonSerializer.Deserialize<PetProfile>(stream, Options) ?? throw new JsonException("Null profile")).Normalize();
+            PetProfile profile;
+            try
+            {
+                using var stream = File.OpenRead(ProfilePath);
+                profile = (JsonSerializer.Deserialize<PetProfile>(stream, Options)
+                    ?? throw new JsonException("Null profile")).Normalize();
+            }
+            catch (FileNotFoundException)
+            {
+                profile = new();
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // A missing parent and a parent occupied by a file have the same read error.
+                Directory.CreateDirectory(Path.GetDirectoryName(ProfilePath)!);
+                profile = new();
+            }
+            catch (Exception error) when (error is JsonException or NotSupportedException)
+            {
+                _logger.Error("Invalid pet profile; backing up before restoring defaults", error);
+                File.Move(ProfilePath, Path.Combine(Path.GetDirectoryName(ProfilePath)!, $"profile.corrupt.{DateTime.UtcNow:yyyyMMddHHmmssfffffff}.json"));
+                profile = new();
+            }
+
+            _loadFailed = false;
+            return profile;
         }
-        catch (Exception error) when (error is JsonException or NotSupportedException)
+        catch (Exception error) when (FileError(error))
         {
-            _logger.Error("Invalid pet profile; restoring defaults", error);
-            try { File.Move(ProfilePath, Path.Combine(Path.GetDirectoryName(ProfilePath)!, $"profile.corrupt.{DateTime.UtcNow:yyyyMMddHHmmssfffffff}.json")); }
-            catch (Exception backup) when (FileError(backup)) { _logger.Error("Cannot back up invalid profile", backup); }
-            return new();
+            _logger.Error("Cannot load pet profile safely", error);
+            throw;
         }
-        catch (Exception error) when (FileError(error)) { _logger.Error("Cannot load pet profile", error); return new(); }
     }
     public bool Save(PetProfile profile)
     {
+        if (_loadFailed)
+        {
+            _logger.Error("Cannot save pet profile until it has been loaded successfully");
+            return false;
+        }
+
         var temporary = Path.Combine(Path.GetDirectoryName(ProfilePath)!, $"profile.{Guid.NewGuid():N}.tmp");
         try
         {

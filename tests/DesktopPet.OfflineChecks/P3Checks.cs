@@ -60,27 +60,39 @@ internal static class P3Checks
         }
         finally { Directory.Delete(root, true); }
 
-        var focus = new FocusTimer();
+        var focusClock = new ManualTimeProvider(now);
+        var focus = new FocusTimer(focusClock);
         focus.Start(now, 25, 5);
+        focusClock.AdvanceTo(now.AddMinutes(10));
         focus.Pause(now.AddMinutes(10));
         check(focus.IsPaused && focus.Remaining(now.AddHours(1)) == TimeSpan.FromMinutes(15),
             "paused focus keeps remaining time");
+        focusClock.AdvanceTo(now.AddHours(1));
         focus.Resume(now.AddHours(1));
+        focusClock.AdvanceTo(now.AddHours(1).AddMinutes(14));
         check(focus.Tick(now.AddHours(1).AddMinutes(14)) is null, "resumed focus keeps deadline");
+        focusClock.AdvanceTo(now.AddHours(1).AddMinutes(15));
         check(focus.Tick(now.AddHours(1).AddMinutes(15)) == FocusPhase.Break && !focus.IsPaused,
             "focus ends and starts break once");
+        focusClock.AdvanceTo(now.AddHours(1).AddMinutes(20));
         check(focus.Tick(now.AddHours(1).AddMinutes(20)) == FocusPhase.Completed &&
             focus.Tick(now.AddHours(2)) is null, "break ends without starting more cycles");
+        focusClock.AdvanceTo(now.AddHours(3));
         focus.Start(now.AddHours(3), 25, 5);
+        focusClock.AdvanceTo(now.AddHours(8));
         check(focus.Tick(now.AddHours(8)) == FocusPhase.Break &&
             focus.Remaining(now.AddHours(8)) == TimeSpan.FromMinutes(5), "long suspension gives a full break");
         focus.Stop();
         check(focus.Phase == FocusPhase.Stopped && focus.Tick(now.AddHours(9)) is null, "stop cancels focus");
+        focusClock.AdvanceTo(now.AddHours(10));
         focus.Start(now.AddHours(10), 25, 5);
+        focusClock.AdvanceTo(now.AddHours(10).AddMinutes(25));
         focus.Pause(now.AddHours(10).AddMinutes(25));
         check(focus.Phase == FocusPhase.Break && focus.IsPaused && focus.Remaining(now.AddHours(11)) ==
             TimeSpan.FromMinutes(5), "pause at deadline safely pauses the new break");
+        focusClock.AdvanceTo(now.AddHours(12));
         focus.Start(now.AddHours(12), 25, 5);
+        focusClock.AdvanceTo(now.AddHours(12).AddMinutes(10));
         focus.Remaining(now.AddHours(12).AddMinutes(10));
         check(focus.Remaining(now.AddHours(12).AddMinutes(5)) == TimeSpan.FromMinutes(15),
             "clock reversal cannot lengthen focus");

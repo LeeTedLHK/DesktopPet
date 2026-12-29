@@ -74,7 +74,8 @@ public static class JournalExportService
         ArgumentNullException.ThrowIfNull(petName);
         ArgumentNullException.ThrowIfNull(profile);
         var snapshot = profile.Normalize();
-        return BuildSnapshotText(petName, snapshot, createdUtc, snapshot.Journal.Entries, filter: null);
+        return BuildSnapshotText(petName, snapshot, createdUtc,
+            snapshot.Journal.Entries.OrderBy(entry => entry.AtUtc).ToArray(), filter: null);
     }
 
     private static string BuildSnapshotText(string petName, PetProfile snapshot, DateTimeOffset createdUtc,

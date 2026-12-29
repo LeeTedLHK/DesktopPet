@@ -1,9 +1,10 @@
 ﻿param(
     [switch]$StartCheck,
-    [string]$OutputDirectory = 'artifacts/publish/p22-win-x64',
-    [string]$ArchiveName = 'DesktopPet-P22-win-x64.zip'
+    [string]$OutputDirectory = 'artifacts/publish/p23-win-x64',
+    [string]$ArchiveName = 'DesktopPet-P23-win-x64.zip'
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\package-validation.ps1"
 $taskRoot = Split-Path -Parent $PSScriptRoot
 $taskSource = Join-Path $taskRoot 'src\DesktopPet\Assets\Pet'
 $taskOutput = Join-Path $taskRoot $OutputDirectory
@@ -28,36 +29,29 @@ foreach ($taskFile in Get-ChildItem -LiteralPath $taskAssetOutput -Recurse -File
 }
 Write-Output "PASS: $taskCount published assets match source hashes, no stale images"
 $taskRuntimeOutput = Join-Path $taskOutput 'runtime'
-& (Join-Path $taskRuntimeOutput 'dotnet.exe') --list-runtimes
-if ($LASTEXITCODE -ne 0) { throw 'Private runtime is unusable' }
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$taskArchive = [IO.Compression.ZipFile]::OpenRead((Join-Path (Join-Path $taskRoot 'artifacts') $ArchiveName))
-try {
-    $taskNames = @($taskArchive.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
-    foreach ($taskRequired in @("$taskLeaf/DesktopPet.exe", "$taskLeaf/runtime/dotnet.exe",
-            "$taskLeaf/Assets/Pet/Petting/petting_000.png", "$taskLeaf/Assets/Pet/LookRight/lookright_002.png",
-            "$taskLeaf/Assets/Pet/RunLeft/run_left_000.png", "$taskLeaf/Assets/Pet/RunRight/run_right_007.png",
-            "$taskLeaf/Assets/Pet/CarryRight/carry_right_007.png", "$taskLeaf/Assets/Pet/JumpLeft/jump_left_007.png",
-            "$taskLeaf/Assets/Pet/DropLeft/drop_left_003.png", "$taskLeaf/Assets/Pet/mouth-anchors.json")) {
-        if ($taskRequired -notin $taskNames) { throw "ZIP missing: $taskRequired" }
+if (Test-Path -LiteralPath (Join-Path $taskRuntimeOutput 'dotnet.exe') -PathType Leaf) {
+    & (Join-Path $taskRuntimeOutput 'dotnet.exe') --list-runtimes
+    if ($LASTEXITCODE -ne 0) { throw 'Private runtime is unusable' }
+} else {
+    $taskRuntimeOutput = $taskOutput
+    foreach ($taskRuntimeFile in @('hostfxr.dll','hostpolicy.dll','coreclr.dll','wpfgfx_cor3.dll')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $taskOutput $taskRuntimeFile) -PathType Leaf)) {
+            throw "Missing self-contained runtime file: $taskRuntimeFile"
+        }
     }
-    foreach ($taskAction in @('WalkLeft','WalkRight','RunLeft','RunRight','CarryLeft','CarryRight','JumpLeft','JumpRight','Idle','Happy','Sleep')) {
-        $taskActionPrefix = "$taskLeaf/Assets/Pet/$taskAction/"
-        $taskFrames = @($taskNames | Where-Object { $_.StartsWith($taskActionPrefix) -and $_.EndsWith('.png') })
-        $taskExpectedFrames = 8
-        if ($taskFrames.Count -ne $taskExpectedFrames) { throw "ZIP has an unexpected frame set for $taskAction" }
-    }
-    foreach ($taskAction in @('StartLeft','StartRight','StopLeft','StopRight','TurnLeft','TurnRight','PickupLeft','PickupRight','DropLeft','DropRight')) {
-        $taskActionPrefix = "$taskLeaf/Assets/Pet/$taskAction/"
-        $taskFrames = @($taskNames | Where-Object { $_.StartsWith($taskActionPrefix) -and $_.EndsWith('.png') })
-        if ($taskFrames.Count -ne 4) { throw "ZIP has an unexpected frame set for $taskAction" }
-    }
-    $taskFeedingFrames = @($taskNames | Where-Object { $_.StartsWith("$taskLeaf/Assets/Pet/Feeding/") -and $_.EndsWith('.png') })
-    if ($taskFeedingFrames.Count -ne 6) { throw 'ZIP has an unexpected Feeding frame set' }
-    if ($taskNames | Where-Object { $_ -match 'stale_check_999|\.p(?:[2-9]|1[0-9]|2[01])-stage-' }) { throw 'ZIP contains staging/stale files' }
-    Write-Output "PASS: ZIP includes executable, runtime and new animations ($($taskNames.Count) entries)"
-} finally { $taskArchive.Dispose() }
+}
+if (-not (Test-Path -LiteralPath (Join-Path $taskOutput 'DesktopPet.exe') -PathType Leaf)) { throw 'Missing DesktopPet.exe' }
+if ([IO.Path]::GetFileName($ArchiveName) -ne $ArchiveName -or -not $ArchiveName.EndsWith('.zip')) {
+    throw 'ArchiveName must be a ZIP file name without directory components.'
+}
+$taskArchivePath = Join-Path (Join-Path $taskRoot 'artifacts') $ArchiveName
+Test-DesktopPetPackage -OutputDirectory $taskOutput -ArchivePath $taskArchivePath
 if ($StartCheck) {
+    $taskExtractRoot = Join-Path $taskRoot ('artifacts\verification\package-' + [Guid]::NewGuid().ToString('N'))
+    [IO.Compression.ZipFile]::ExtractToDirectory($taskArchivePath, $taskExtractRoot)
+    $taskRuntimeRelative = $taskRuntimeOutput.Substring($taskOutput.Length)
+    $taskOutput = Join-Path $taskExtractRoot $taskLeaf
+    $taskRuntimeOutput = $taskOutput + $taskRuntimeRelative
     $taskExe = Join-Path $taskOutput 'DesktopPet.exe'
     $taskProcess = Start-Process -FilePath $taskExe -WorkingDirectory $taskOutput -WindowStyle Hidden -PassThru
     if ($taskProcess.WaitForExit(5000)) { throw "EXE exited during startup: $($taskProcess.ExitCode)" }

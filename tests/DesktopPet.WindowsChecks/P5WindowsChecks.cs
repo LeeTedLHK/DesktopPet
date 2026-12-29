@@ -32,12 +32,10 @@ internal static class P5WindowsChecks
         controller.HidePet();
         controller.ShowPet();
         var petMenu = (System.Windows.Controls.ContextMenu)pet.FindName("PetMenu");
-        petMenu.IsOpen = true;
-        pump(30);
+        WindowsWait.SetMenuOpen(petMenu, true, pump);
         ((System.Windows.Controls.MenuItem)pet.FindName("ChallengeItem")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
         Probe(controller.IsPlaying && !world.IsMoving, "challenge requested inside pet menu waits for its close event");
-        petMenu.IsOpen = false;
-        pump(30);
+        WindowsWait.SetMenuOpen(petMenu, false, pump);
         Probe(world.IsMoving && world.IsToyVisible, "closing the pet menu starts the requested challenge");
         controller.HidePet();
         controller.ShowPet();
@@ -47,13 +45,11 @@ internal static class P5WindowsChecks
         controller.StartFetchChallenge();
         for (var attempt=0; !challengeTimer.IsEnabled && attempt<150; attempt++) pump(100);
         Probe(challengeTimer.IsEnabled, "first actual catch schedules the next challenge round");
-        petMenu.IsOpen = true;
-        pump(30);
+        WindowsWait.SetMenuOpen(petMenu, true, pump);
         var state = (PetStateMachine)typeof(PetController).GetField("_state",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(controller)!;
         Probe(!challengeTimer.IsEnabled && controller.IsPlaying && state.State == PetState.Happy,
             "opening menu between static challenge rounds pauses waiting and preserves happy state");
-        petMenu.IsOpen = false;
-        pump(30);
+        WindowsWait.SetMenuOpen(petMenu, false, pump);
         Probe(challengeTimer.IsEnabled && controller.IsPlaying, "closing menu resumes waiting for the next challenge round");
         controller.StopPlay();
         challengeTimer.Interval = TimeSpan.FromSeconds(1.2);

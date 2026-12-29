@@ -10,6 +10,7 @@ public sealed class SettingsService
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
     private readonly string _baseDirectory;
     private readonly AppLogger _logger;
+    private bool _loadFailed;
 
     public SettingsService(string baseDirectory, AppLogger logger)
     {
@@ -26,33 +27,51 @@ public sealed class SettingsService
 
     public AppSettings Load()
     {
-        if (!File.Exists(SettingsPath))
-        {
-            return new AppSettings();
-        }
-
+        _loadFailed = true;
         try
         {
-            using var stream = File.OpenRead(SettingsPath);
-            var settings = JsonSerializer.Deserialize<AppSettings>(stream, JsonOptions)
-                ?? throw new JsonException("The settings document contained null.");
-            return settings.Normalize();
-        }
-        catch (Exception error) when (error is JsonException or NotSupportedException)
-        {
-            _logger.Error("Settings are invalid; restoring defaults.", error);
-            BackupCorruptSettings();
-            return new AppSettings();
+            AppSettings settings;
+            try
+            {
+                using var stream = File.OpenRead(SettingsPath);
+                settings = (JsonSerializer.Deserialize<AppSettings>(stream, JsonOptions)
+                    ?? throw new JsonException("The settings document contained null.")).Normalize();
+            }
+            catch (FileNotFoundException)
+            {
+                settings = new AppSettings();
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // A missing parent and a parent occupied by a file have the same read error.
+                Directory.CreateDirectory(_baseDirectory);
+                settings = new AppSettings();
+            }
+            catch (Exception error) when (error is JsonException or NotSupportedException)
+            {
+                _logger.Error("Settings are invalid; backing up before restoring defaults.", error);
+                BackupCorruptSettings();
+                settings = new AppSettings();
+            }
+
+            _loadFailed = false;
+            return settings;
         }
         catch (Exception error) when (IsExpectedFileError(error))
         {
-            _logger.Error("Settings could not be loaded; restoring defaults.", error);
-            return new AppSettings();
+            _logger.Error("Settings could not be loaded safely.", error);
+            throw;
         }
     }
 
     public bool Save(AppSettings settings)
     {
+        if (_loadFailed)
+        {
+            _logger.Error("Settings cannot be saved until they have been loaded successfully.");
+            return false;
+        }
+
         string? temporaryPath = null;
         try
         {
@@ -86,16 +105,9 @@ public sealed class SettingsService
 
     private void BackupCorruptSettings()
     {
-        try
-        {
-            var timestamp = DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmssfffffff");
-            var backupPath = Path.Combine(_baseDirectory, $"settings.corrupt.{timestamp}.json");
-            File.Move(SettingsPath, backupPath);
-        }
-        catch (Exception error) when (IsExpectedFileError(error))
-        {
-            _logger.Error("The invalid settings file could not be backed up.", error);
-        }
+        var timestamp = DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmssfffffff");
+        var backupPath = Path.Combine(_baseDirectory, $"settings.corrupt.{timestamp}.json");
+        File.Move(SettingsPath, backupPath);
     }
 
     private static JsonSerializerOptions CreateJsonOptions()

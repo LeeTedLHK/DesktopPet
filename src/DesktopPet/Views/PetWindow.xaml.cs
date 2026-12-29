@@ -136,12 +136,7 @@ public partial class PetWindow : Window
         _nativeClickThrough = enabled;
     }
 
-    private void SetFrame(ImageSource source)
-    {
-        PetImage.Source = source;
-        if (source is BitmapSource bitmap && !_hitMaps.ContainsKey(bitmap))
-            _hitMaps[bitmap] = new PixelHitMap(bitmap);
-    }
+    private void SetFrame(ImageSource source) => PetImage.Source = source;
 
     public bool IsOpaqueAtScreenPoint(Point pixels)
     {

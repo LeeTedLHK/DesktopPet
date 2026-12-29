@@ -80,11 +80,11 @@ internal static class P14UsabilityChecks
             Probe(ReferenceEquals(savedFetch, Fetch(world)) && controller.IsPlaying && world.IsToyVisible &&
                 !timer.IsEnabled && screen.Position(pet) == savedPosition && ReferenceEquals(frame, pet.CurrentFrame),
                 "P14 opening tray menu freezes motion and animation without losing the game");
-            menu.IsOpen = true;
+            WindowsWait.SetMenuOpen(menu, true, pump);
             controller.SetTrayMenuOpen(false);
             Probe(!timer.IsEnabled && ReferenceEquals(savedFetch, Fetch(world)),
                 "P14 closing one menu cannot resume while the other menu stays open");
-            menu.IsOpen = false; pump(80);
+            WindowsWait.SetMenuOpen(menu, false, pump);
             Probe(timer.IsEnabled && ReferenceEquals(savedFetch, Fetch(world)),
                 "P14 closing both menus resumes the same fetch");
             controller.StopPlay();
@@ -243,7 +243,7 @@ internal static class P14UsabilityChecks
         }
         finally
         {
-            menu.IsOpen = false; pump(60);
+            WindowsWait.SetMenuOpen(menu, false, pump);
             controller.SetTrayMenuOpen(false);
             controller.StopPlay(); controller.StopFocus();
             timer.Interval = timerInterval; challengeTimer.Interval = challengeInterval;
