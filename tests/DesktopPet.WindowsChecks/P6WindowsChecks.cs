@@ -34,8 +34,8 @@ internal static class P6WindowsChecks
             {
                 screen.Move(pet, Start(left ? .85 : .15));
                 // Freeze this owned world's automatic physics before waiting for
-                // animation. One real tick is bounded to 100 ms, so a frisbee
-                // cannot cross its 120 ms jump threshold during this run check.
+                // animation. One real tick is bounded to 100 ms, so the disc
+                // is still rising during this run check.
                 timer.Interval = TimeSpan.FromSeconds(30);
                 controller.ThrowToy(kind);
                 var expectedState = left ? "RunningLeft" : "RunningRight";
@@ -141,7 +141,7 @@ internal static class P6WindowsChecks
             foreach (var name in new[] { "WalkLeft", "WalkRight", "RunLeft", "RunRight" })
             {
                 var clip = clips[Enum.Parse<AnimationKind>(name)];
-                var expectedFrames = name.StartsWith("Walk", StringComparison.Ordinal) ? 72 : 8;
+                const int expectedFrames = 8;
                 check(clip.Frames.Count == expectedFrames && !clip.IsFallback,
                     $"published {name} contains exactly {expectedFrames} generated frames");
             }

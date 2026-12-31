@@ -26,4 +26,9 @@ public enum PetState
     DroppingLeft,
     DroppingRight,
     Celebrating,
+    Sitting,
+    LyingDown,
+    Wagging,
+    Tilting,
+    Blinking,
 }

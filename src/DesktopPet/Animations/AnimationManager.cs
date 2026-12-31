@@ -17,14 +17,17 @@ public sealed class AnimationManager : IDisposable
     private readonly DispatcherTimer _timer;
     private readonly IReadOnlyDictionary<AnimationKind, AnimationClip> _clips;
     private readonly Dictionary<string, BitmapSource?> _imageCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<BitmapSource, BitmapSource> _reflections = new();
     private readonly Dictionary<AnimationKind, PetPoint[]> _mouthAnchors = new();
     private AnimationClip? _currentClip;
     private AnimationKind _currentKind;
     private int _frameIndex;
-    private bool _renderingWalk;
-    private TimeSpan? _lastWalkRender;
-    private double _walkPhase;
+    private readonly PresentationClock _presentation;
+    private double _phase;
+    private bool _travelControlled;
     private bool _hasCurrentClip;
+    private bool _facingRight;
+    private bool HasRightIdle => !_clips[AnimationKind.IdleRight].IsFallback;
     private AnimationKind _requestedKind;
     private bool _hasRequest;
     private bool _requestedPlay;
@@ -51,13 +54,32 @@ public sealed class AnimationManager : IDisposable
         LoadMouthAnchors(assetRoot);
         _timer = new DispatcherTimer(DispatcherPriority.Background, dispatcher);
         _timer.Tick += OnTick;
+        _presentation = new PresentationClock(OnPresentation);
     }
 
     public event Action<AnimationKind>? PlaybackCompleted;
 
+    public bool FacingLeft => !_facingRight;
+
+    public bool IsTurningForWalk =>
+        _pendingTarget is AnimationKind.WalkLeft or AnimationKind.WalkRight &&
+        _currentKind is AnimationKind.TurnLeft or AnimationKind.TurnRight;
+
+    // The first half of a start shifts weight before the leading paw lifts.
+    public bool HoldsWalkPosition => IsTurningForWalk ||
+        _pendingTarget is AnimationKind.WalkLeft or AnimationKind.WalkRight &&
+        _currentKind is AnimationKind.StartLeft or AnimationKind.StartRight &&
+        _currentClip is { } start && _frameIndex < start.Frames.Count / 2;
+
+    public bool HasPose(PetState state) => !_clips[AnimationDefinition.ForState(state)].IsFallback;
+    public bool InTransition => _pendingTarget is not null;
+
+    public bool PlaysOnce(PetState state) =>
+        _clips[ResolvePose(AnimationDefinition.ForState(state))].Playback == AnimationPlayback.Once;
+
     public TimeSpan ExpectedDuration(PetState state)
     {
-        var kind = AnimationDefinition.ForState(state);
+        var kind = ResolvePose(AnimationDefinition.ForState(state));
         if (!_clips.TryGetValue(kind, out var clip)) return TimeSpan.Zero;
         return TimeSpan.FromSeconds(clip.Frames.Count / clip.FramesPerSecond / PlaybackSpeed());
     }
@@ -66,6 +88,19 @@ public sealed class AnimationManager : IDisposable
     {
         var multiplier = _speedMultiplier();
         return double.IsFinite(multiplier) ? Math.Clamp(multiplier, 0.25, 3) : 1;
+    }
+
+    private bool MirrorCurrent => _facingRight && HasRightIdle && _currentClip?.MirrorWithFacing == true;
+
+    private AnimationKind ResolvePose(AnimationKind kind)
+    {
+        if (!_facingRight || !HasRightIdle) return kind;
+        if (kind == AnimationKind.Idle) return AnimationKind.IdleRight;
+        // A mirrored head turn must still follow the cursor in screen coordinates.
+        if (kind is AnimationKind.LookLeft or AnimationKind.LookRight &&
+            _clips[AnimationKind.LookLeft].MirrorWithFacing && _clips[AnimationKind.LookRight].MirrorWithFacing)
+            return kind == AnimationKind.LookLeft ? AnimationKind.LookRight : AnimationKind.LookLeft;
+        return kind;
     }
 
     public BitmapSource ReferenceSource
@@ -91,6 +126,8 @@ public sealed class AnimationManager : IDisposable
         var shouldPlay = visible && enabled && state != PetState.Paused;
         var kind = AnimationDefinition.ForState(state);
         var previous = _requestedKind;
+        var idleFacingLeft = HasRightIdle ? !_facingRight : (bool?)null;
+        if (MovementTransitions.IsMovement(kind)) _facingRight = !MovementTransitions.IsLeft(kind);
         var sameRequest = _hasRequest && kind == previous;
         var previousPlay = _requestedPlay;
         _hasRequest = true;
@@ -113,33 +150,99 @@ public sealed class AnimationManager : IDisposable
             return;
         }
 
+        // Use the same down/up poses for actual sleep. A wake-up partway down retraces
+        // only the poses already shown, including when a short nap ends at slow speed.
+        if (!sameRequest && shouldPlay && _clips[AnimationKind.LieDown].SleepTransition is { } down &&
+            !_clips[AnimationKind.Sleep].IsFallback)
+        {
+            if (kind == AnimationKind.Sleep && previous == AnimationKind.Idle)
+            {
+                _pendingTarget = kind;
+                BeginClip(AnimationKind.LieDown, down, 0);
+                ConfigureTimer();
+                return;
+            }
+            if (kind == AnimationKind.Idle && previous == AnimationKind.Sleep)
+            {
+                var depth = _currentKind == AnimationKind.LieDown ? Math.Min(_frameIndex, down.RestDepth) : down.RestDepth;
+                _pendingTarget = kind;
+                BeginClip(AnimationKind.LieDown, down, down.Frames.Count - 1 - depth);
+                ConfigureTimer();
+                return;
+            }
+        }
+
+        // A cursor can come to rest while the dog is facing the camera.
+        // Keep the angle and change only what happens after the pivot.
+        if (_pendingTarget is AnimationKind.WalkLeft or AnimationKind.WalkRight or AnimationKind.Idle &&
+            _currentKind is AnimationKind.TurnLeft or AnimationKind.TurnRight &&
+            (kind == AnimationKind.Idle ||
+             (_currentKind, kind) is (AnimationKind.TurnLeft, AnimationKind.WalkLeft)
+                 or (AnimationKind.TurnRight, AnimationKind.WalkRight)))
+        {
+            _pendingTarget = kind;
+            return;
+        }
+
         var transition = !sameRequest && _hasCurrentClip && (previousPlay || shouldPlay)
-            ? MovementTransitions.ForChange(previous, kind) : null;
+            ? MovementTransitions.ForChange(previous, kind, idleFacingLeft) : null;
+        if (previous == AnimationKind.Idle && transition is { } pivot && _clips[pivot].IsFallback)
+            transition = MovementTransitions.ForChange(previous, kind);
         _pendingTarget = null;
         if (transition is { } join && _clips.TryGetValue(join, out var authored) &&
             !authored.IsFallback && authored.Frames.Any(frame => GetImage(frame.Path) is not null))
         {
+            // The matching start/stop and left/right pivot sequences run in reverse.
+            var reverse = (_currentKind, join) is (AnimationKind.TurnLeft, AnimationKind.TurnRight)
+                or (AnimationKind.TurnRight, AnimationKind.TurnLeft)
+                or (AnimationKind.StartLeft, AnimationKind.StopLeft)
+                or (AnimationKind.StartRight, AnimationKind.StopRight)
+                or (AnimationKind.StopLeft, AnimationKind.StartLeft)
+                or (AnimationKind.StopRight, AnimationKind.StartRight);
+            var entry = reverse && _currentClip?.Frames.Count == authored.Frames.Count
+                ? authored.Frames.Count - 1 - _frameIndex : 0;
             _pendingTarget = kind;
-            SelectClip(join);
+            SelectClip(join, entry);
             ConfigureTimer();
             return;
         }
 
-        if (!_hasCurrentClip || _currentKind != kind) SelectClip(kind);
+        if (kind == AnimationKind.LieDown && _clips[kind].SleepTransition is { } sleep &&
+            ReferenceEquals(_currentClip, sleep))
+        {
+            // An explicit rest can interrupt waking up. Join at the closest open-eyed pose.
+            var depth = Math.Min(_frameIndex, sleep.Frames.Count - 1 - _frameIndex);
+            SelectClip(kind, Math.Min(depth, _clips[kind].RestDepth));
+        }
+        else if (!_hasCurrentClip || _currentKind != kind) SelectClip(kind);
         if (shouldPlay) ConfigureTimer(); else StopPlayback();
     }
 
-    private void SelectClip(AnimationKind kind)
+    private void SelectClip(AnimationKind kind, int entry = 0)
     {
-        StopPlayback();
-        _walkPhase = 0;
-        if (!_clips.TryGetValue(kind, out var clip))
+        if (!_clips.TryGetValue(ResolvePose(kind), out var clip))
         {
             _logger.Info($"Animation clip '{kind}' was not loaded; using the fallback image.");
             clip = AnimationDefinition.CreateClip(kind, [], isFallback: true);
         }
-        _currentKind = kind; _currentClip = clip; _frameIndex = 0; _hasCurrentClip = true;
+        BeginClip(kind, clip, entry);
+    }
+
+    private void BeginClip(AnimationKind kind, AnimationClip clip, int entry)
+    {
+        StopPlayback();
+        _phase = 0;
+        _currentKind = kind; _currentClip = clip; _frameIndex = entry; _hasCurrentClip = true;
         ShowCurrentFrame();
+    }
+
+    public void PauseForMenu()
+    {
+        // Keep the displayed pose, the unfinished transition and fractional
+        // progress. Hiding the pet, in contrast, clears the destination.
+        _requestedPlay = false;
+        _timer.Stop();
+        _presentation.Stop();
     }
 
     public void Stop(bool showStableFrame = true)
@@ -165,6 +268,7 @@ public sealed class AnimationManager : IDisposable
         _timer.Tick -= OnTick;
         PlaybackCompleted = null;
         _imageCache.Clear();
+        _reflections.Clear();
     }
 
     private IReadOnlyDictionary<AnimationKind, AnimationClip> LoadClips(string assetRoot)
@@ -185,24 +289,43 @@ public sealed class AnimationManager : IDisposable
     private void StopPlayback()
     {
         _timer.Stop();
-        if (!_renderingWalk) return;
-        CompositionTarget.Rendering -= OnWalkRender;
-        _renderingWalk = false;
-        _lastWalkRender = null;
+        _presentation.Stop();
+        _travelControlled = false;
     }
 
-    private void OnWalkRender(object? sender, EventArgs e)
+    private void OnPresentation(double seconds)
     {
-        if (!_renderingWalk || _currentClip is null || e is not RenderingEventArgs render) return;
-        var previous = _lastWalkRender;
-        _lastWalkRender = render.RenderingTime;
-        if (previous is null || render.RenderingTime <= previous.Value) return;
+        if (_currentClip is null) return;
+        if (_pendingTarget is null && _currentClip.Playback == AnimationPlayback.Loop)
+        {
+            AdvancePhase(_currentClip, seconds);
+            return;
+        }
+        // Keep the fraction across refreshes, but show every distinct transition
+        // pose even if rendering was blocked for more than one pose interval.
+        _phase += Math.Min(1, seconds * _currentClip.FramesPerSecond * PlaybackSpeed());
+        if (_phase < 1) return;
+        _phase -= 1;
+        AdvanceFrame();
+    }
 
-        // Sample the loop at presentation time. Preserve fractional frames across
-        // refreshes and skip late samples instead of accumulating timer drift.
-        var seconds = (render.RenderingTime - previous.Value).TotalSeconds;
-        _walkPhase = (_walkPhase + seconds * _currentClip.FramesPerSecond * PlaybackSpeed()) % _currentClip.Frames.Count;
-        var index = (int)_walkPhase;
+    public void AdvanceWalk(double distance, double seconds, double scale)
+    {
+        if (_disposed || !_requestedPlay || _presentation.IsRunning || _currentClip is not { IsFallback: false } clip ||
+            _currentKind is not (AnimationKind.WalkLeft or AnimationKind.WalkRight) || clip.Frames.Count < 2) return;
+        if (!_travelControlled)
+        {
+            _timer.Stop();
+            _phase = _frameIndex;
+            _travelControlled = true;
+        }
+        AdvancePhase(clip, WalkMotion.AnimationSeconds(distance, seconds, scale, clip.MaxWalkRate));
+    }
+
+    private void AdvancePhase(AnimationClip clip, double seconds)
+    {
+        _phase = (_phase + seconds * clip.FramesPerSecond * PlaybackSpeed()) % clip.Frames.Count;
+        var index = (int)_phase;
         if (index == _frameIndex) return;
         _frameIndex = index;
         ShowCurrentFrame();
@@ -210,6 +333,7 @@ public sealed class AnimationManager : IDisposable
 
     private void ConfigureTimer()
     {
+        if (_travelControlled) return;
         if (_currentClip is null)
         {
             _timer.Stop();
@@ -232,11 +356,11 @@ public sealed class AnimationManager : IDisposable
             return;
         }
 
-        if (_currentKind is AnimationKind.WalkLeft or AnimationKind.WalkRight && _currentClip.FramesPerSecond > 15)
+        if (_currentKind is AnimationKind.Sit or AnimationKind.LieDown or AnimationKind.Wag or AnimationKind.Tilt or AnimationKind.Blink ||
+            _pendingTarget is AnimationKind.WalkLeft or AnimationKind.WalkRight or AnimationKind.Idle ||
+            _currentKind is AnimationKind.WalkLeft or AnimationKind.WalkRight && _currentClip.FramesPerSecond > 15)
         {
-            if (_renderingWalk) return;
-            CompositionTarget.Rendering += OnWalkRender;
-            _renderingWalk = true;
+            _presentation.Start();
             return;
         }
 
@@ -257,7 +381,9 @@ public sealed class AnimationManager : IDisposable
         _timer.Start();
     }
 
-    private void OnTick(object? sender, EventArgs e)
+    private void OnTick(object? sender, EventArgs e) => AdvanceFrame();
+
+    private void AdvanceFrame()
     {
         if (_disposed || _currentClip is null || _currentClip.Frames.Count == 0)
         {
@@ -266,10 +392,10 @@ public sealed class AnimationManager : IDisposable
         }
 
         if (_currentClip.Playback == AnimationPlayback.Once &&
-            _frameIndex >= _currentClip.Frames.Count - 1)
+            (_frameIndex >= _currentClip.Frames.Count - 1 ||
+             _pendingTarget == AnimationKind.Sleep && _frameIndex >= _currentClip.RestDepth))
         {
-            _timer.Stop();
-            ShowCurrentFrame();
+            StopPlayback();
             FinishCurrentClip();
             return;
         }
@@ -286,12 +412,22 @@ public sealed class AnimationManager : IDisposable
     {
         if (_pendingTarget is { } target)
         {
+            if (target == AnimationKind.Idle && _currentKind is AnimationKind.TurnLeft or AnimationKind.TurnRight)
+            {
+                var stop = FacingLeft ? AnimationKind.StopLeft : AnimationKind.StopRight;
+                if (!_clips[stop].IsFallback && _clips[stop].Frames.Count != 0)
+                {
+                    SelectClip(stop);
+                    ConfigureTimer();
+                    return;
+                }
+            }
             _pendingTarget = null;
             SelectClip(target);
             if (_requestedPlay) ConfigureTimer();
             return;
         }
-        if (_currentClip is not null) PlaybackCompleted?.Invoke(_currentClip.Kind);
+        if (_currentClip is not null) PlaybackCompleted?.Invoke(_currentKind);
     }
 
     public AnimationKind CurrentKind => _currentKind;
@@ -311,9 +447,13 @@ public sealed class AnimationManager : IDisposable
     {
         get
         {
-            if (_currentClip is { IsFallback: false } && _mouthAnchors.TryGetValue(_currentKind, out var anchors) &&
-                _frameIndex < anchors.Length) return anchors[_frameIndex];
-            if (_requestedKind == AnimationKind.Feeding) return new(.30, .55);
+            if (_currentClip is { IsFallback: false } clip && _mouthAnchors.TryGetValue(clip.Kind, out var anchors) &&
+                _frameIndex < clip.Frames.Count)
+            {
+                var point = anchors[clip.Frames[_frameIndex].Index];
+                return MirrorCurrent ? new(1 - point.X, point.Y) : point;
+            }
+            if (_requestedKind == AnimationKind.Feeding) return new(MirrorCurrent ? .70 : .30, .55);
             return new(_requestedKind.ToString().EndsWith("Left", StringComparison.Ordinal) ? .22 : .78, .46);
         }
     }
@@ -330,7 +470,10 @@ public sealed class AnimationManager : IDisposable
             foreach (var action in actions.EnumerateObject())
             {
                 if (!Enum.TryParse<AnimationKind>(action.Name, out var kind) || action.Value.ValueKind != JsonValueKind.Array ||
-                    !_clips.TryGetValue(kind, out var clip) || action.Value.GetArrayLength() != clip.Frames.Count) continue;
+                    !_clips.TryGetValue(kind, out var clip) || clip.Frames.Count == 0) continue;
+                // A repeated pose still has only one authored mouth position.
+                var sourceCount = clip.Frames.Max(frame => frame.Index) + 1;
+                if (action.Value.GetArrayLength() != sourceCount) continue;
                 var anchors = new List<PetPoint>();
                 foreach (var frame in action.Value.EnumerateArray())
                 {
@@ -341,7 +484,7 @@ public sealed class AnimationManager : IDisposable
                         !double.IsFinite(px) || !double.IsFinite(py) || px < 0 || px > 1 || py < 0 || py > 1) break;
                     anchors.Add(new(px, py));
                 }
-                if (anchors.Count == clip.Frames.Count && anchors.Count > 0)
+                if (anchors.Count == sourceCount)
                     _mouthAnchors[kind] = anchors.ToArray();
             }
         }
@@ -359,6 +502,17 @@ public sealed class AnimationManager : IDisposable
 
         var frameIndex = Math.Clamp(_frameIndex, 0, _currentClip.Frames.Count - 1);
         var source = GetImage(_currentClip.Frames[frameIndex].Path) ?? _fallbackSource;
+        if (MirrorCurrent && !ReferenceEquals(source, _fallbackSource))
+        {
+            // Keep the photo, hit-test mask and rendered image in the same coordinates.
+            if (!_reflections.TryGetValue(source, out var reflected))
+            {
+                reflected = new TransformedBitmap(source, new ScaleTransform(-1, 1));
+                reflected.Freeze();
+                _reflections.Add(source, reflected);
+            }
+            source = reflected;
+        }
         _setFrame(source);
     }
 

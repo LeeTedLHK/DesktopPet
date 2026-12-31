@@ -15,10 +15,10 @@ public sealed class FetchSequence
     private readonly double _animationSpeed;
     private readonly double _celebrationDuration;
     private double _phaseSeconds;
-    private double _chaseSeconds;
     private double _runSeconds;
     private double _jumpHeight;
     private double _jumpDuration;
+    private bool _waitingForPass;
     private bool _jumpAttempted;
     private bool _caught;
     private PetPoint _phaseToyOrigin;
@@ -44,9 +44,22 @@ public sealed class FetchSequence
     public bool ToyIsAttached => Phase == FetchPhase.Returning || Phase == FetchPhase.Jumping && _caught ||
         Phase == FetchPhase.PickingUp && PhaseProgress >= .5;
 
+    public static bool ThrowLeft(PetPoint origin, PetSize petSize, WorkArea area, PetPoint? offeredBall, double diameter)
+    {
+        var center = origin.X + petSize.Width / 2;
+        if (offeredBall is { } ball)
+        {
+            // Continue forward if the ball has enough room to bounce and settle.
+            var left = ball.X + diameter / 2 < center;
+            var space = left ? ball.X - area.Left : area.Right - ball.X - diameter;
+            if (space >= 230) return left;
+        }
+        return center > area.Left + area.Width / 2;
+    }
+
     public FetchSequence(ToyKind kind, PetPoint origin, PetSize petSize, WorkArea area,
         bool facingLeft, double speed, double animationSpeed = 1, double toyDiameter = ToySimulation.Size,
-        double? celebrationDurationSeconds = null)
+        double? celebrationDurationSeconds = null, PetPoint? offeredBall = null)
     {
         _kind = kind;
         _petSize = new(Positive(petSize.Width, 168), Positive(petSize.Height, 168));
@@ -61,14 +74,18 @@ public sealed class FetchSequence
         _animationSpeed = Math.Clamp(Positive(animationSpeed, 1), .25, 3);
         _celebrationDuration = Positive(celebrationDurationSeconds.GetValueOrDefault(), 1.6 / _animationSpeed);
         FacingLeft = facingLeft;
-        var direction = _origin.X + _petSize.Width / 2 > _area.Left + _area.Width / 2 ? -1 : 1;
+        if (kind != ToyKind.Ball) offeredBall = null;
+        var direction = ThrowLeft(_origin, _petSize, _area, offeredBall, toyDiameter) ? -1 : 1;
+        _waitingForPass = offeredBall.HasValue;
+        // The visible ball rests on its painted edge, above the bottom of the transparent window.
+        var floor = offeredBall is { } ball ? Math.Clamp(ball.Y + toyDiameter, _footY, _area.Bottom) : _footY;
         // Centering horizontally avoids a false initial turn caused by aiming at the prop's left edge.
         // Frisbees launch at mouth height so the same bounded jump works across pet scales.
-        var physicsArea = new WorkArea(_area.Left, _area.Top, _area.Width, Math.Max(0, _footY - _area.Top));
+        var physicsArea = new WorkArea(_area.Left, _area.Top, _area.Width, Math.Max(0, floor - _area.Top));
         var launchDiameter = ToySimulation.FitDiameter(toyDiameter, physicsArea);
         var toyY = kind == ToyKind.Frisbee ? MouthCenter().Y - launchDiameter / 2 : _footY - launchDiameter;
-        Simulation = new(kind, new(_origin.X + (_petSize.Width - launchDiameter) / 2, toyY),
-            new(direction * 250, kind == ToyKind.Ball ? -220 : -160), physicsArea, launchDiameter);
+        Simulation = new(kind, offeredBall ?? new PetPoint(_origin.X + (_petSize.Width - launchDiameter) / 2, toyY),
+            kind == ToyKind.Ball ? new(direction * 250, -220) : new(direction * 740, -160), physicsArea, launchDiameter);
         ToyPosition = ClampToy(Simulation.Position);
     }
 
@@ -80,14 +97,13 @@ public sealed class FetchSequence
         switch (Phase)
         {
             case FetchPhase.Chasing:
-                _chaseSeconds += dt;
                 AdvanceToy(dt);
                 ChaseHorizontally(dt);
                 if (_kind == ToyKind.Frisbee && CanJump())
                 {
                     _jumpAttempted = true;
                     _jumpHeight = Math.Min(Math.Min(60, _groundY - _area.Top),
-                        Math.Max(24, MouthCenter().Y - ToyPosition.Y - Simulation.Diameter / 2 + 25));
+                        Math.Max(24, MouthCenter().Y - ToyPosition.Y - Simulation.Diameter / 2));
                     _jumpDuration = Math.Clamp(.7 / _animationSpeed, .28, .7);
                     SetPhase(FetchPhase.Jumping);
                 }
@@ -137,6 +153,7 @@ public sealed class FetchSequence
                 AttachToy();
                 if (Math.Abs(PetPosition.X - _origin.X) <= .001)
                 {
+                    PetPosition = _origin;
                     _phaseToyOrigin = ToyPosition;
                     _dropTarget = ClampToy(new(ToyPosition.X, _footY - Simulation.Diameter));
                     SetPhase(FetchPhase.Dropping);
@@ -169,15 +186,29 @@ public sealed class FetchSequence
         ToyAngle = Simulation.Angle;
     }
 
-    private void ChaseHorizontally(double dt) =>
-        MoveHorizontally(ToyPosition.X + (Simulation.Diameter - _petSize.Width) / 2, dt);
+    private void ChaseHorizontally(double dt)
+    {
+        var targetX = ToyPosition.X + (Simulation.Diameter - _petSize.Width) / 2;
+        // At a screen edge the throw may cross the dog. Avoid a one-step turn toward the wall.
+        if (_waitingForPass && !Simulation.IsSettled && (FacingLeft ? targetX > PetPosition.X : targetX < PetPosition.X))
+            return;
+        _waitingForPass = false;
+        MoveHorizontally(targetX, dt);
+    }
 
     private void MoveHorizontally(double targetX, double dt)
     {
         var target = ClampPet(new(targetX, _groundY));
         var delta = target.X - PetPosition.X;
         _runSeconds += dt;
-        var step = _speed * Math.Min(1, _runSeconds / .25) * dt;
+        // Stay within a jump of the gliding disc. Carry it back at the selected pace.
+        var speed = (_kind, Phase) switch
+        {
+            (ToyKind.Frisbee, FetchPhase.Chasing) => Math.Max(_speed, 225),
+            (ToyKind.Frisbee, FetchPhase.Jumping) => Math.Max(_speed, 280),
+            _ => _speed
+        };
+        var step = speed * Math.Min(1, _runSeconds / .25) * dt;
         if (Math.Abs(delta) > 2) FacingLeft = delta < 0;
         var nextX = Math.Abs(delta) <= step ? target.X : PetPosition.X + Math.Sign(delta) * step;
         PetPosition = ClampPet(new(nextX, _groundY));
@@ -185,7 +216,7 @@ public sealed class FetchSequence
 
     private bool CanJump()
     {
-        if (_jumpAttempted || Simulation.IsSettled || _chaseSeconds < .12 || _groundY - _area.Top < 12) return false;
+        if (_jumpAttempted || Simulation.IsSettled || !Simulation.IsDescending || _groundY - _area.Top < 12) return false;
         var mouth = MouthCenter();
         var toyCenter = new PetPoint(ToyPosition.X + Simulation.Diameter / 2, ToyPosition.Y + Simulation.Diameter / 2);
         return Math.Abs(mouth.X - toyCenter.X) <= 70 && toyCenter.Y >= mouth.Y - 60 && toyCenter.Y <= mouth.Y + 20;

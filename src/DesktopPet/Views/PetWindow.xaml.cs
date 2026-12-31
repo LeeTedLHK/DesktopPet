@@ -36,6 +36,15 @@ public partial class PetWindow : Window
     public BitmapSource? CurrentFrame => PetImage.Source as BitmapSource;
     public PetPoint CurrentMouthAnchor => _animationManager.CurrentMouthAnchor;
     public void UpdateFetchProgress(double progress) => _animationManager.SetPoseProgress(progress);
+    public bool IsTurningForWalk => _animationManager.IsTurningForWalk;
+    public bool HoldsWalkPosition => _animationManager.HoldsWalkPosition;
+    public bool FacingLeft => _animationManager.FacingLeft;
+    public bool HasPose(PetState state) => _animationManager.HasPose(state);
+    public bool InTransition => _animationManager.InTransition;
+    public bool HasSingleGlance(PetState state) => _animationManager.PlaysOnce(state);
+    public void PauseAnimationForMenu() => _animationManager.PauseForMenu();
+    public void AdvanceWalk(double distance, double seconds) =>
+        _animationManager.AdvanceWalk(distance, seconds, PetImage.Width / BaseWidth);
 
     public PetWindow(AppLogger logger)
     {

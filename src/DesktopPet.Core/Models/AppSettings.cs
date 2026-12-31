@@ -65,6 +65,7 @@ public sealed record AppSettings
     public bool GlobalHotkeysEnabled { get; set; } = true;
     public bool SpeechBubblesEnabled { get; set; } = true;
     public bool NaturalBehaviorsEnabled { get; set; } = true;
+    public bool ProactiveEnabled { get; set; } = true;
     public bool CursorTrackingEnabled { get; set; } = true;
     public bool NightSleepEnabled { get; set; } = true;
     public int NightSleepStartHour { get; set; } = 22;

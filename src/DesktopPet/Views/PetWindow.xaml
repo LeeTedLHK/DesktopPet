@@ -11,6 +11,17 @@
             <ContextMenu x:Name="PetMenu">
                 <MenuItem x:Name="PetHeadItem" Header="摸摸头" />
                 <MenuItem x:Name="FeedItem" Header="喂食" />
+                <MenuItem x:Name="LifeMenu" Header="陪我玩">
+                    <MenuItem x:Name="SitItem" Header="坐下再起身" />
+                    <MenuItem x:Name="LieItem" Header="趴下看前方" />
+                    <MenuItem x:Name="WagItem" Header="摇尾巴" />
+                    <MenuItem x:Name="TiltItem" Header="歪歪头" />
+                    <MenuItem x:Name="BlinkItem" Header="眨眨眼" />
+                    <Separator />
+                    <MenuItem x:Name="CuddleItem" Header="过来撒娇" />
+                    <MenuItem x:Name="InviteItem" Header="叼球来找我" />
+                    <MenuItem x:Name="WelcomeItem" Header="欢迎回来" />
+                </MenuItem>
                 <MenuItem x:Name="CompanionItem" Header="宠物状态与专注…" />
                 <MenuItem x:Name="FocusStartItem" Header="开始一轮专注" />
                 <MenuItem x:Name="FocusPauseItem" Header="暂停专注 / 休息" />

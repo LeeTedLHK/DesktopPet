@@ -11,7 +11,7 @@ using DesktopPet.Views;
 
 namespace DesktopPet.Controllers;
 
-public sealed class PetController : IDisposable
+public sealed partial class PetController : IDisposable
 {
     private readonly PetWindow _window;
     private readonly ScreenBoundsService _screen;
@@ -87,7 +87,8 @@ public sealed class PetController : IDisposable
         Companion.ReminderRequested += DeliverReminder;
         Companion.ProfileSaved += OnProfileSaved;
         _behavior = new BehaviorManager(window, _state, screen, () => Settings,
-            () => Companion.Profile.Energy < 25);
+            () => Companion.Profile);
+        _behavior.LifeRequested = action => StartLife(action, automatic: true);
         _behavior.MovementFinished += ScheduleSave;
         _behavior.SpeechRequested += Say;
         _world = new PetWorldService(window, screen, _state, () => Settings);
@@ -95,6 +96,9 @@ public sealed class PetController : IDisposable
         _world.FetchPhaseChanged += OnFetchPhaseChanged;
         _world.HomeReached += OnHomeReached;
         _world.FollowFinished += OnFollowFinished;
+        _world.VisitCompleted += OnVisitCompleted;
+        _world.OfferReady += OnOfferReady;
+        BindLifeMenu();
         _behavior.HomeSleepRequested += ReturnHome;
 
         _window.SetPetScale(Settings.PetScale, _screen.WorkArea);
@@ -140,7 +144,7 @@ public sealed class PetController : IDisposable
 
     private void ResumeBehavior(TimeSpan minimumDelay)
     {
-        if (_disposed || IsPlaying) return;
+        if (_disposed || IsPlaying || PlayingGesture) return;
         if (_menuOpen || _trayMenuOpen || _quietFocusActive) _behavior.Suspend(preserveSleep: true);
         else _behavior.Resume(minimumDelay);
     }
@@ -268,6 +272,7 @@ public sealed class PetController : IDisposable
         _interactionTimer.Stop();
         _interaction = action;
         var started = _state.TryBeginInteraction(action);
+        _behavior.NoteContact();
         _window.PlayClickFeedback();
         Say(text);
         // A watchdog also completes static/missing/disabled animations and mid-action setting changes.
@@ -295,7 +300,13 @@ public sealed class PetController : IDisposable
     {
         if (_disposed || !_state.IsVisible || _state.State == PetState.Dragging) return;
         if (!Settings.ToysEnabled) { Say("先在设置中开启玩具吧～"); return; }
-        PrepareWorldAction();
+        _behavior.NoteContact();
+        if (kind == ToyKind.Ball && _world.IsOffering)
+        {
+            _automaticLife = false;
+            _speech.Hide();
+        }
+        else PrepareWorldAction();
         if (_world.Throw(kind))
         {
             PausePlayForMenu();
@@ -367,6 +378,7 @@ public sealed class PetController : IDisposable
     public void FollowCursor()
     {
         if (_disposed || !_state.IsVisible || _state.State == PetState.Dragging) return;
+        _behavior.NoteContact();
         PrepareWorldAction();
         if (_world.FollowCursor())
         {
@@ -388,6 +400,7 @@ public sealed class PetController : IDisposable
     {
         if (_disposed || !_state.IsVisible || _state.State == PetState.Dragging) return;
         if (!Settings.ToysEnabled) { Say("先在设置中开启玩具吧～"); return; }
+        _behavior.NoteContact();
         PrepareWorldAction();
         _challengeCaught = 0;
         _challengeActive = true;
@@ -417,6 +430,7 @@ public sealed class PetController : IDisposable
         _challengeActive = false;
         _challengeRoundPending = false;
         _world.Cancel();
+        _automaticLife = false;
         if (hadSession) SetPlayStatus("玩法已结束，随时可以再来～");
     }
 
@@ -490,10 +504,15 @@ public sealed class PetController : IDisposable
         if (!_menuOpen && !_trayMenuOpen) return;
         _world.Pause();
         _challengeTimer.Stop();
-        _window.UpdateAnimation(_state.State, false);
+        _window.PauseAnimationForMenu();
     }
     private void UpdateMenuPause()
     {
+        if (PlayingGesture)
+        {
+            RefreshGesturePlayback();
+            return;
+        }
         if (_menuOpen || _trayMenuOpen)
         {
             if (IsPlaying) PausePlayForMenu();
@@ -525,7 +544,11 @@ public sealed class PetController : IDisposable
         if (quiet != _quietFocusActive)
         {
             _quietFocusActive = quiet;
-            if (quiet) _speech.Hide();
+            if (quiet)
+            {
+                _speech.Hide();
+                if (_automaticLife) StopLife();
+            }
             ResumeBehavior(TimeSpan.FromSeconds(3));
         }
         RefreshMenu();
@@ -539,9 +562,10 @@ public sealed class PetController : IDisposable
     private void OnInteractionTimeout(object? sender, EventArgs e)
     {
         _interactionTimer.Stop();
+        _automaticLife = false;
         if (_interaction is { } action) _state.CompleteTemporaryAction(action);
         _interaction = null;
-        _behavior.ActionCompleted();
+        ResumeBehavior(TimeSpan.FromSeconds(3));
     }
 
     public void ApplySettings(AppSettings settings)
@@ -550,7 +574,10 @@ public sealed class PetController : IDisposable
         var next = settings.Normalize();
         var resetWorld = SettingsChangePolicy.RequiresWorldReset(Settings, next);
         var monitorChanged = next.SelectedMonitorId != Settings.SelectedMonitorId;
-        if (resetWorld) CancelPlay();
+        if (PlayingGesture && (resetWorld || !next.EnableAnimations) ||
+            _automaticLife && (!next.AutoBehaviorEnabled || !next.NaturalBehaviorsEnabled ||
+            !next.ProactiveEnabled || !next.CursorTrackingEnabled && Settings.CursorTrackingEnabled)) StopLife();
+        if (resetWorld || _world.IsVisiting && !next.EnableAnimations) CancelPlay();
         Settings = next;
         _screen.Select(Settings.SelectedMonitorId);
         Companion.UpdateSettings(Settings);
@@ -559,7 +586,7 @@ public sealed class PetController : IDisposable
         _window.SetClickThrough(Settings.ClickThrough);
         _window.SetPreciseHitTest(Settings.PreciseHitTestEnabled);
         _speech.Hide();
-        if (!IsPlaying) _behavior.Refresh();
+        if (!IsPlaying && _interaction is null) _behavior.Refresh();
         if (resetWorld) _window.SetPetScale(Settings.PetScale, _screen.WorkArea);
         _window.SetAnimationSettings(Settings.EnableAnimations, Settings.AnimationSpeedMultiplier, Settings.PowerSavingEnabled);
         if (monitorChanged) SetPosition(_screen.Restore(null, null, WindowSize));
@@ -578,7 +605,7 @@ public sealed class PetController : IDisposable
             _interactionTimer.Start();
         }
         ResumeBehavior(TimeSpan.FromSeconds(3));
-        _window.UpdateAnimation(_state.State, _state.IsVisible && !(IsPlaying && (_menuOpen || _trayMenuOpen)));
+        RefreshAnimation(_state.State);
         if (resetWorld) _world.Refresh();
         else _world.RefreshAppearance();
         RefreshMenu();
@@ -591,17 +618,21 @@ public sealed class PetController : IDisposable
     private void OnMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (_disposed || _menuOpen) return;
-        CancelPlay();
+        _behavior.NoteContact();
+        if (_world.IsOffering) _world.Pause();
+        else CancelPlay();
         _behavior.Suspend();
         _interactionTimer.Stop();
         if (_interaction is { } interrupted) _state.CompleteTemporaryAction(interrupted);
         _interaction = null;
-        _pointerOrigin = ScreenPoint(e);
+        var origin = ScreenPoint(e);
         _clickedHead = e.GetPosition(_window.PetSurface).Y <= _window.Height * 0.55;
         _windowOrigin = _screen.Pixels(_window);
-        if (!_window.PetSurface.CaptureMouse())
+        // CaptureMouse can synchronously dispatch a move before this press is established.
+        if (_window.PetSurface.CaptureMouse()) _pointerOrigin = origin;
+        else
         {
-            _pointerOrigin = null;
+            if (_world.IsOffering) CancelPlay();
             ResumeBehavior(TimeSpan.FromSeconds(3));
         }
         e.Handled = true;
@@ -620,6 +651,7 @@ public sealed class PetController : IDisposable
         if (_state.State != PetState.Dragging && delta.Length < 5) return;
         if (_state.State != PetState.Dragging)
         {
+            if (_world.IsOffering) CancelPlay();
             _state.BeginDrag();
             Say("带我去哪里呀？我的小爪子悬空啦～");
         }
@@ -647,6 +679,7 @@ public sealed class PetController : IDisposable
         var dragged = _state.State == PetState.Dragging;
         _pointerOrigin = null; // ReleaseMouseCapture synchronously raises LostMouseCapture.
         if (_window.PetSurface.IsMouseCaptured) _window.PetSurface.ReleaseMouseCapture();
+        if (!allowClick && _world.IsOffering) CancelPlay();
         if (dragged)
         {
             ClampPosition();
@@ -657,7 +690,8 @@ public sealed class PetController : IDisposable
         }
         else if (allowClick)
         {
-            if (_clickedHead) PetHead();
+            if (_world.IsOffering) ThrowToy(ToyKind.Ball);
+            else if (_clickedHead) PetHead();
             else Interact(PetState.Happy, "你来找我玩啦，开心！");
         }
         if (!_menuOpen && !_disposed) ResumeBehavior(TimeSpan.FromSeconds(3));
@@ -687,6 +721,7 @@ public sealed class PetController : IDisposable
         _window.FocusPauseItem.IsEnabled = Companion.Focus.IsActive;
         _window.FocusPauseItem.Header = Companion.Focus.IsPaused ? "继续专注 / 休息" : "暂停专注 / 休息";
         _window.FocusStopItem.IsEnabled = Companion.Focus.IsActive;
+        RefreshLifeMenu();
         _window.BallItem.IsEnabled = Settings.ToysEnabled;
         _window.FrisbeeItem.IsEnabled = Settings.ToysEnabled;
         _window.ChallengeItem.IsEnabled = Settings.ToysEnabled;
@@ -694,9 +729,15 @@ public sealed class PetController : IDisposable
         _window.HomeItem.IsEnabled = Settings.HomeEnabled;
     }
 
+    private void RefreshAnimation(PetState state)
+    {
+        if (_state.IsVisible && (IsPlaying || PlayingGesture) && (_menuOpen || _trayMenuOpen)) _window.PauseAnimationForMenu();
+        else _window.UpdateAnimation(state, _state.IsVisible);
+    }
+
     private void OnStateChanged(PetState state)
     {
-        _window.UpdateAnimation(state, _state.IsVisible && !(IsPlaying && (_menuOpen || _trayMenuOpen)));
+        RefreshAnimation(state);
         _world?.RefreshFeedingBowl();
     }
 
@@ -704,11 +745,18 @@ public sealed class PetController : IDisposable
     {
         var action = kind switch
         {
+            AnimationKind.Sit => PetState.Sitting,
+            AnimationKind.LieDown => PetState.LyingDown,
+            AnimationKind.Wag => PetState.Wagging,
+            AnimationKind.Tilt => PetState.Tilting,
+            AnimationKind.Blink => PetState.Blinking,
             AnimationKind.Happy => PetState.Happy,
             AnimationKind.Petting => PetState.Petting,
             AnimationKind.Feeding => PetState.Feeding,
             AnimationKind.Stretching => PetState.Stretching,
             AnimationKind.Yawning => PetState.Yawning,
+            AnimationKind.LookLeft => PetState.LookingLeft,
+            AnimationKind.LookRight => PetState.LookingRight,
             _ => (PetState?)null
         };
         if (action is not { } completed || _state.State != completed) return;
@@ -718,7 +766,12 @@ public sealed class PetController : IDisposable
             _interactionTimer.Stop();
             _interaction = null;
         }
-        _behavior.ActionCompleted();
+        if (PetStateMachine.IsGesture(completed))
+        {
+            _automaticLife = false;
+            ResumeBehavior(TimeSpan.FromSeconds(3));
+        }
+        else _behavior.ActionCompleted();
     }
 
     private void OnBoundsChanged()

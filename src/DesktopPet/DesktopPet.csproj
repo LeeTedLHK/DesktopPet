@@ -21,9 +21,10 @@
     <Content Include="Assets/Pet/pet.jpg"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
+    <!-- Reused poses can predate the PNGs they replace in an incremental build. -->
     <Content Include="Assets/Pet/**/*.png"
-             CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="PreserveNewest" />
+             CopyToOutputDirectory="IfDifferent"
+             CopyToPublishDirectory="IfDifferent" />
     <Content Include="Assets/Pet/skin.json"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />

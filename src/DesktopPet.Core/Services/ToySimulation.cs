@@ -15,6 +15,7 @@ public sealed class ToySimulation
     public PetPoint Position { get; private set; }
     public double Angle { get; private set; }
     public bool IsSettled { get; private set; }
+    internal bool IsDescending => _velocity.Y >= 0;
     public ToySimulation(ToyKind kind, PetPoint position, PetPoint velocity, WorkArea area, double diameter = Size)
     {
         _kind = kind;
@@ -29,8 +30,8 @@ public sealed class ToySimulation
         if (IsSettled || !double.IsFinite(seconds) || seconds <= 0) return;
         var dt = Math.Min(seconds, .1);
         _elapsed += dt;
-        _velocity = _velocity with { Y = _velocity.Y + (_kind == ToyKind.Ball ? 850 : 340) * dt };
-        var next = new PetPoint(Position.X + _velocity.X * dt, Position.Y + _velocity.Y * dt);
+        _velocity = _velocity with { Y = _velocity.Y + (_kind == ToyKind.Ball ? 850 : 270) * dt };
+        var next = new PetPoint(Position.X + HorizontalTravel(dt), Position.Y + _velocity.Y * dt);
         var clamped = ScreenGeometry.Clamp(next, new(Diameter, Diameter), _area);
         if (clamped.X != next.X) _velocity = _velocity with { X = -_velocity.X * .5 };
         if (clamped.Y != next.Y)
@@ -43,7 +44,22 @@ public sealed class ToySimulation
         if (_elapsed >= 4) { IsSettled = true; Position = Position with { Y = Math.Max(_area.Top, _area.Bottom - Diameter) }; }
     }
 
-    internal static double FitDiameter(double diameter, WorkArea area) =>
+    private double HorizontalTravel(double dt)
+    {
+        // A fast release clears the dog's head, then the disc settles into a glide.
+        const double glideSpeed = 160;
+        const double deceleration = 1900;
+        var speed = Math.Abs(_velocity.X);
+        if (_kind != ToyKind.Frisbee || speed <= glideSpeed) return _velocity.X * dt;
+
+        // Integrate only the part of this step above glide speed, including after a wall bounce.
+        var brakingTime = Math.Min(dt, (speed - glideSpeed) / deceleration);
+        var change = Math.CopySign(deceleration * brakingTime, _velocity.X);
+        _velocity = _velocity with { X = _velocity.X - change };
+        return _velocity.X * dt + change * brakingTime / 2;
+    }
+
+    public static double FitDiameter(double diameter, WorkArea area) =>
         Math.Min(double.IsFinite(diameter) && diameter > 0 ? diameter : Size,
             Math.Min(Nonnegative(area.Width), Nonnegative(area.Height)));
 

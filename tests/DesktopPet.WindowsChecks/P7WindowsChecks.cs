@@ -43,13 +43,32 @@ internal static class P7WindowsChecks
             foreach (var left in new[] { false, true })
             {
                 controller.StopPlay();
-                var origin = new PetPoint(area.Left + (area.Width - pet.Width) * (left ? .8 : .2), area.Bottom - pet.Height);
+                var origin = left
+                    ? new PetPoint(area.Right - pet.Width, area.Top)
+                    : new PetPoint(area.Left + (area.Width - pet.Width) * .2, area.Top + (area.Height - pet.Height) / 2);
                 screen.Move(pet, origin);
+                var before = screen.Pixels(pet);
+                var initial = screen.Position(pet);
                 controller.ThrowToy(toy);
                 timer.Interval = TimeSpan.FromSeconds(30);
-                var initial = screen.Position(pet);
+                var prop = Field<Window>(world, "_toy");
+                var launch = screen.Position(prop);
+                check(screen.Pixels(pet) == before && world.IsToyVisible &&
+                    Math.Abs(launch.X + prop.Width / 2 - initial.X - pet.Width / 2) <= 1 &&
+                    launch.Y >= initial.Y && launch.Y + prop.Height <= initial.Y + pet.Height,
+                    $"P31 {toy} starts at the current dog position ({(left ? "top right" : "mid-height")})");
                 Advance();
                 check(Math.Abs(screen.Position(pet).Y - initial.Y) < 1, $"P7 {toy} chases on the ground without following the flight arc");
+                if (toy == ToyKind.Frisbee && !left)
+                {
+                    check(Until(FetchPhase.Jumping), "P32 frisbee leaves room for a running start");
+                    var fetch = Field<FetchSequence>(world, "_fetch");
+                    for (var i = 0; i < 40 && fetch.Phase == FetchPhase.Jumping && !fetch.ToyIsAttached; i++) Advance();
+                    var travel = fetch.Simulation.Position.X - launch.X;
+                    check(fetch.Phase == FetchPhase.Jumping && fetch.ToyIsAttached &&
+                        travel > 175 && screen.Position(pet).X > initial.X + 120,
+                        $"P32 airborne catch after a longer throw ({travel:F1} DIP)");
+                }
                 check(Until(FetchPhase.Returning), $"P7 {toy} reaches a carrying return phase");
                 check(state.State is PetState.CarryingLeft or PetState.CarryingRight && world.IsToyVisible,
                     "P7 carrying dog keeps toy visible and selects a carrying pose");
@@ -61,7 +80,7 @@ internal static class P7WindowsChecks
                 render(surface, Path.Combine(evidence, $"{toy}-Carry-{(left ? "Left" : "Right")}.png"));
                 RenderFetchScene(pet, world, screen, render, Path.Combine(evidence,$"{toy}-Carry-Scene-{(left ? "Left" : "Right")}.png"));
                 check(Until(FetchPhase.Dropping), $"P7 {toy} returns before dropping");
-                check(Math.Abs(screen.Position(pet).X - origin.X) < 2, "P7 delivery returns to the original throw position");
+                check(screen.Pixels(pet) == before, $"P31 {toy} returns to both original screen coordinates");
                 check(world.IsToyVisible && world.IsMoving, "P7 dropping remains part of the active fetch session");
                 check(Until(FetchPhase.Celebrating), "P7 drop remains visible during the wait for the next throw");
                 check(world.IsToyVisible, "P7 delivered toy is briefly shown on the ground");

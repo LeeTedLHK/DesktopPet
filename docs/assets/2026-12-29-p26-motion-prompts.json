@@ -1,0 +1,33 @@
+{
+  "version": "0.9.17",
+  "tool": "Built-in ImageGen",
+  "mode": "Reference-guided generation of transparent full-body pose sheets",
+  "referenceVersion": "0.9.16 (P25)",
+  "sheets": [
+    {
+      "output": "artifacts/verification/p26/turn.png",
+      "references": [
+        "src/DesktopPet/Assets/Pet/CarryLeft/carry_left_000.png",
+        "src/DesktopPet/Assets/Pet/TurnRight/turn_right_002.png",
+        "src/DesktopPet/Assets/Pet/CarryRight/carry_right_000.png"
+      ],
+      "prompt": "Using the supplied white Bichon desktop dog sprite references as the exact character and photographic appearance, create ONE production-quality transparent RGBA animation sprite sheet. Eight complete full-body intermediate poses of the SAME dog making a smooth 180 degree turn in place from facing the viewer's LEFT through front toward the viewer's RIGHT. Strict regular 4 columns × 2 rows of equal square cells in a wide 2:1 canvas. Exactly four separate small full dogs across each row, eight dogs total. No text, no guides, no grid lines, no props, no toys, no ground shadow, no backdrop. Endless transparent background. Each dog has generous clear transparent padding on every side within its own cell, paws and tail never cut or touching, identical height ~76% cell and same baseline throughout. Match the first and third reference's adult compact fluffy white bichon body, curly fur with delicate gray and warm cream shading, perfectly round fluffy head with low rounded drooping ears, dark small glossy eyes, short snout, charcoal black nose, relaxed CLOSED MOUTH in EVERY cell, no visible tongue. Red patterned thin collar with centered small gold bell, a single curled fluffy tail above rear. Follow the 3D anatomy through the figure's change of angle. Camera and size absolutely fixed, ground level, natural soft lighting from high left. The head gently leads the shoulders, the little front paws step through a pivot, then hips and tail follow. Spatial progression is critical. TOP ROW from left to right: 1 almost left profile looking screen left (tail screen right), 2 left three-quarter angle with front paw stepping in, 3 left front-oblique and body foreshortens (tail partly behind on right), 4 nearly head-on just slightly left with the nearer paw placed under chest, tail almost fully hidden. BOTTOM ROW: 5 nearly head-on angled slightly to right, 6 right-front oblique with the other paw raised slightly (tail emerges on left), 7 three-quarter turned toward screen right (tail on left), 8 almost right profile and beginning first step screen right (tail screen left). Natural short little steps, paws positioned on the same plane. Every animal is standing on four anatomically correct legs, no sitting. All eight are intermediate poses, natively photographed looking, like the reference cutouts. Transparent pixels must surround EACH dog, every dog centered on the horizontal midpoint of its cell.",
+      "use": "Read row-major for TurnRight, then in reverse for TurnLeft. Both directions share the same eight poses."
+    },
+    {
+      "output": "artifacts/verification/p26/start.png",
+      "references": [
+        "src/DesktopPet/Assets/Pet/CarryLeft/carry_left_000.png",
+        "src/DesktopPet/Assets/Pet/CarryRight/carry_right_000.png",
+        "src/DesktopPet/Assets/Pet/Idle/idle_000.png",
+        "src/DesktopPet/Assets/Pet/StartRight/start_right_003.png",
+        "src/DesktopPet/Assets/Pet/StopLeft/stop_left_003.png"
+      ],
+      "prompt": "Prepare a photorealistic, transparent production sprite sheet for THIS EXACT white Bichon Frise from the supplied desktop-pet frames. EXACTLY 8 complete dogs total in 2 rows of 4 equal square cells. Wide 2:1 image. This is the sequence of a gentle start from standing still to a small natural walk. No text or borders, no props, no toys, no shadows beneath the feet. Each full dog isolated with plenty of clear transparent space on all sides, four separate centered dogs across each row, each dog's height about 74% of one cell, all feet on one consistent baseline per row, dog center fixed, same scale, same eye height and head SIZE in all frames. Real full-body anatomical poses including all feet and the curled fluffy tail. TOP ROW: all FOUR dogs facing toward the LEFT with curled tail at screen right. BOTTOM ROW: all FOUR dogs facing toward the RIGHT with curled tail at screen left. Read both rows from left to right. Column 1: standing relaxed, body side-on, face turned a little toward viewer like the supplied panting standing portrait, small pink tongue only a little out and pleasant. Column 2: a small shift of weight onto far forepaw and lean slightly into the step, tongue retracts to just the pink tip, mouth nearly closed. Column 3: mouth closed and head turns to gaze forward along direction of travel, near forepaw just lifted with wrist bent, corresponding hind paw preparing to push backward. Column 4: MOUTH CLOSED, near forepaw swings halfway forward just above ground, rear legs beginning to separate, right BEFORE footfall of the closed-mouth walking reference facing that direction. The SAME tender little dog with round fluffy brushed white cloud-shaped head, short muzzle, drooping white ears, charcoal shiny eyes, black nose and fine curly fur. Slender red patterned collar with one small golden bell. Match proportions and character to the closed-mouth walk references, do not exaggerate head or body. Consistent camera, natural soft studio lighting, fixed fur color and length. No stepping in air or crouching, no sitting or stretched limbs. Use discernible differences in paw contacts at each phase. True transparent RGBA, no checkerboard. Eight independent silhouettes fully inside individual cells.",
+      "use": "First row for StartLeft and second row for StartRight. Read each row in reverse for the corresponding Stop action."
+    }
+  ],
+  "registration": "Scale and translate complete poses onto 256 × 256 transparent canvases. The lowest pixel with alpha >= 128 is on row 227 (zero-based). No detached limbs or interpolated cutouts.",
+  "reuse": "Mirror the eight complete Idle frames for IdleRight. Preserve the P25 walk, run and carry PNG files byte for byte.",
+  "destination": "src/DesktopPet/Assets/Pet/"
+}

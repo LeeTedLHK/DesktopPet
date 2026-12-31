@@ -20,6 +20,11 @@ public static class AnimationDefinition
         PetState.DroppingRight => AnimationKind.DropRight,
         PetState.Celebrating => AnimationKind.Happy,
         PetState.Happy => AnimationKind.Happy,
+        PetState.Sitting => AnimationKind.Sit,
+        PetState.LyingDown => AnimationKind.LieDown,
+        PetState.Wagging => AnimationKind.Wag,
+        PetState.Tilting => AnimationKind.Tilt,
+        PetState.Blinking => AnimationKind.Blink,
         PetState.Sleeping => AnimationKind.Sleep,
         PetState.Petting => AnimationKind.Petting,
         PetState.Feeding => AnimationKind.Feeding,
@@ -42,10 +47,15 @@ public static class AnimationDefinition
             AnimationKind.Walk => (10d, AnimationPlayback.Loop),
             AnimationKind.RunLeft or AnimationKind.RunRight => (12d, AnimationPlayback.Loop),
             AnimationKind.CarryLeft or AnimationKind.CarryRight => (10d, AnimationPlayback.Loop),
+            // Extra pivot poses should not delay the first step or delivery.
+            AnimationKind.TurnLeft or AnimationKind.TurnRight when !isFallback =>
+                (Math.Clamp(frames.Count * 2d, 8d, 24d), AnimationPlayback.Once),
             AnimationKind.StartLeft or AnimationKind.StartRight or AnimationKind.StopLeft or AnimationKind.StopRight or
                 AnimationKind.TurnLeft or AnimationKind.TurnRight or AnimationKind.PickupLeft or AnimationKind.PickupRight or
                 AnimationKind.DropLeft or AnimationKind.DropRight => (8d, AnimationPlayback.Once),
             AnimationKind.JumpLeft or AnimationKind.JumpRight => (12d, AnimationPlayback.Once),
+            AnimationKind.Sit or AnimationKind.LieDown or AnimationKind.Wag or AnimationKind.Tilt or
+                AnimationKind.Blink => (8d, AnimationPlayback.Once),
             AnimationKind.Happy => (5d, AnimationPlayback.Once),
             AnimationKind.Sleep => (4d, AnimationPlayback.Loop),
             AnimationKind.Petting or AnimationKind.Feeding => (4d, AnimationPlayback.Once),

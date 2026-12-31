@@ -99,38 +99,38 @@ internal static class P17VisualMotionChecks
             foreach (var walking in new[] { PetState.WalkingLeft, PetState.WalkingRight })
             {
                 controller.ApplySettings(controller.Settings);
-                state.TryBeginUserMovement(walking); pump(650);
+                state.TryBeginUserMovement(walking);
+                WindowsWait.Until(() => manager.CurrentKind == AnimationDefinition.ForState(walking), pump, $"{walking} start");
                 var clip = Field<AnimationClip>(manager, "_currentClip");
-                const int expectedFrames = 72;
+                const int expectedFrames = 8;
                 Probe(clip.Kind == AnimationDefinition.ForState(walking) && !clip.IsFallback && clip.Frames.Count == expectedFrames,
                     $"P17 {walking} uses {expectedFrames} authored gait poses after its start transition");
-                var before = pet.CurrentFrame;
-                var samples = new List<(TimeSpan Time, int Frame)>();
-                void Sample(object? sender, EventArgs e)
+                var timer = Field<DispatcherTimer>(manager, "_timer");
+                Probe(timer.IsEnabled && timer.Interval == TimeSpan.FromSeconds(1d / 8.5) && !world.IsToyVisible,
+                    $"{walking} has an 8.5 fps base cadence with no toy on screen");
+                var first = manager.CurrentFrameIndex;
+                for (var step = 1; step <= expectedFrames; step++)
                 {
-                    if (e is RenderingEventArgs render)
-                        samples.Add((render.RenderingTime, manager.CurrentFrameIndex));
+                    var before = pet.CurrentFrame;
+                    WindowsWait.Until(() => !ReferenceEquals(before, pet.CurrentFrame), pump, $"{walking} pose {step}");
+                    Probe(manager.CurrentFrameIndex == (first + step) % expectedFrames && !world.IsToyVisible,
+                        $"{walking} plays return pose {step} in sequence without a toy");
                 }
-                CompositionTarget.Rendering += Sample;
-                try { pump(1550); }
-                finally { CompositionTarget.Rendering -= Sample; }
-                var elapsed = samples.Count > 1 ? (samples[^1].Time - samples[0].Time).TotalSeconds : 0;
-                var advanced = samples.Zip(samples.Skip(1), (a, b) =>
-                    (b.Frame - a.Frame + expectedFrames) % expectedFrames).Sum();
-                Probe(elapsed >= 1.44 && Math.Abs(advanced - elapsed * 50) <= 1,
-                    $"{walking} advances {advanced} frames in {elapsed:F3}s across the loop boundary at 50 fps");
-                Probe(!ReferenceEquals(before, pet.CurrentFrame) &&
-                    !Field<TranslateTransform>(pet, "WalkingOffset").HasAnimatedProperties,
+                Probe(!Field<TranslateTransform>(pet, "WalkingOffset").HasAnimatedProperties,
                     $"P17 {walking} advances authored paw poses without synthetic bobbing");
                 render((FrameworkElement)pet.FindName("PetSurface"), Path.Combine(evidence, $"p17-{walking}.png"));
                 manager.SetState(walking, false, true);
                 var hiddenFrame = manager.CurrentFrameIndex;
-                pump(100);
-                Probe(manager.CurrentFrameIndex == hiddenFrame, $"{walking} stops sampling while hidden");
+                pump(150);
+                Probe(!timer.IsEnabled && manager.CurrentFrameIndex == hiddenFrame, $"{walking} stops sampling while hidden");
                 manager.SetState(walking, true, true);
-                pump(140);
+                WindowsWait.Until(() => manager.CurrentFrameIndex != hiddenFrame, pump, $"{walking} resume");
                 Probe(manager.CurrentFrameIndex != hiddenFrame, $"{walking} resumes after becoming visible");
             }
+            VerifyHighRateSkin(pet, Probe, pump, evidence);
+            P26WalkingChecks.Run(pet, Probe, pump, render, evidence);
+            CheckWalkPause(controller, pet, world, manager, Probe, pump);
+            P28GestureChecks.Run(pet, world, manager, controller, Probe, pump, render, evidence);
             controller.ThrowToy(ToyKind.Ball);
             var fetch = Field<FetchSequence>(world, "_fetch");
             var advance = typeof(PetWorldService).GetMethod("AdvanceFetch", BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -158,5 +158,70 @@ internal static class P17VisualMotionChecks
         }
         finally { controller.ApplySettings(original); controller.ShowPet(); }
         if (failures.Count > 0) throw new InvalidOperationException(string.Join(Environment.NewLine, failures));
+    }
+
+    private static void CheckWalkPause(PetController controller, PetWindow pet, PetWorldService world,
+        AnimationManager manager, Action<bool, string> check, Action<int> pump)
+    {
+        var screen = Field<ScreenBoundsService>(world, "_screen");
+        var original = screen.Position(pet);
+        try
+        {
+            var target = world.HomeTarget;
+            screen.Move(pet, screen.Clamp(new PetPoint(target.X - 90, target.Y), new PetSize(pet.Width, pet.Height)));
+            var start = screen.Pixels(pet);
+            controller.ReturnHome();
+            WindowsWait.Until(() => manager.CurrentKind == AnimationKind.TurnRight && manager.CurrentFrameIndex >= 2,
+                pump, "right pivot on the way home");
+            var angle = pet.CurrentFrame;
+            controller.SetTrayMenuOpen(true);
+            pump(220);
+            check(ReferenceEquals(angle, pet.CurrentFrame) && screen.Pixels(pet) == start && !world.IsMoving,
+                "The tray menu freezes the pivot and native position without jumping to a walk");
+            controller.SetTrayMenuOpen(false);
+            check(ReferenceEquals(angle, pet.CurrentFrame) && world.IsMoving,
+                "Closing the tray menu resumes from the exact pivot frame");
+            WindowsWait.Until(() => screen.Pixels(pet) != start, pump, "first step after the menu closes");
+            var firstStep = screen.Pixels(pet);
+            controller.SetTrayMenuOpen(true);
+            pump(160);
+            check(screen.Pixels(pet) == firstStep, "A paused walk never advances behind a menu");
+            controller.SetTrayMenuOpen(false);
+            WindowsWait.Until(() => !world.IsMoving, pump, "arrival after two pauses", 4000);
+            var end = screen.Position(pet);
+            check(Math.Abs(end.X - target.X) <= 1 && Math.Abs(end.Y - target.Y) <= 1,
+                "The resumed walk reaches the home target without losing its last fraction of travel");
+        }
+        finally
+        {
+            controller.SetTrayMenuOpen(false);
+            controller.StopPlay();
+            screen.Move(pet, original);
+        }
+    }
+
+    // The previous default skin remains importable with its own 50 fps render clock.
+    private static void VerifyHighRateSkin(PetWindow pet, Action<bool, string> check, Action<int> pump, string evidence)
+    {
+        var root = Path.Combine(evidence, "high-rate-skin");
+        var directory = Directory.CreateDirectory(Path.Combine(root, "WalkRight"));
+        var source = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Assets", "Pet", "WalkRight"), "*.png").Order().ToArray();
+        File.WriteAllText(Path.Combine(root, "skin.json"), "{\"walkFps\":50}");
+        for (var i = 0; i < 72; i++)
+            File.Copy(source[i % source.Length], Path.Combine(directory.FullName, $"{i:000}.png"), true);
+        using var manager = new AnimationManager(pet.Dispatcher, _ => { }, root, pet.CurrentFrame!, new AppLogger(evidence), () => 1);
+        manager.SetState(PetState.WalkingRight, true, true);
+        var samples = new List<(TimeSpan Time, int Frame)>();
+        void Sample(object? sender, EventArgs e)
+        {
+            if (e is RenderingEventArgs render) samples.Add((render.RenderingTime, manager.CurrentFrameIndex));
+        }
+        CompositionTarget.Rendering += Sample;
+        try { pump(1550); }
+        finally { CompositionTarget.Rendering -= Sample; }
+        var elapsed = samples.Count > 1 ? (samples[^1].Time - samples[0].Time).TotalSeconds : 0;
+        var advanced = samples.Zip(samples.Skip(1), (a, b) => (b.Frame - a.Frame + 72) % 72).Sum();
+        check(elapsed >= 1.44 && Math.Abs(advanced - elapsed * 50) <= 1,
+            $"High-rate skin advances {advanced} frames in {elapsed:F3}s across the loop boundary at 50 fps");
     }
 }

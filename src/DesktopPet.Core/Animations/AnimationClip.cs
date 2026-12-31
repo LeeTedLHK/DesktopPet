@@ -23,5 +23,9 @@ public sealed record AnimationClip
     public double FramesPerSecond { get; }
     public AnimationPlayback Playback { get; }
     public bool IsFallback { get; }
+    public AnimationClip? SleepTransition { get; init; }
+    public int RestDepth { get; init; }
+    public bool MirrorWithFacing { get; init; }
+    public double MaxWalkRate { get; init; } = 1.8;
     public TimeSpan FrameInterval => TimeSpan.FromSeconds(1d / FramesPerSecond);
 }

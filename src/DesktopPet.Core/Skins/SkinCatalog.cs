@@ -239,9 +239,9 @@ public sealed class SkinCatalog
                 if (copied != file.Length) throw new InvalidDataException("Skin source changed size while being copied.");
             }
             ValidateFrames(staging, files);
-            var (metadataName, walkFps) = ReadManifest(staging);
-            var displayName = NormalizeName(requestedName ?? metadataName ?? fallbackName);
-            var metadata = SerializeManifest(displayName, walkFps);
+            var manifest = ReadManifest(staging);
+            var displayName = NormalizeName(requestedName ?? manifest.Name ?? fallbackName);
+            var metadata = SerializeManifest(displayName, manifest);
             var previousMetadataBytes = files.Where(file => IsManifest(file.RelativePath)).Sum(file => file.Length);
             if (totalBytes - previousMetadataBytes + metadata.Length > MaxTotalBytes)
                 throw new InvalidDataException("Skin total decompressed size including installed metadata exceeds 128 MB.");
@@ -305,7 +305,7 @@ public sealed class SkinCatalog
     {
         RejectLinkedAncestors(root);
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Skin folder does not exist: {root}");
-        var metadata = SerializeManifest(NormalizeName(name), ReadManifest(root).WalkFps);
+        var metadata = SerializeManifest(NormalizeName(name), ReadManifest(root));
         var files = new List<ImportFile> { new("skin.json", metadata.Length, () => new MemoryStream(metadata, writable: false)) };
         var destinations = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "skin.json" };
         foreach (var kind in Kinds)
@@ -370,7 +370,7 @@ public sealed class SkinCatalog
     {
         var frames = Kinds.ToDictionary(kind => kind, kind => ReadFramePaths(root, kind));
         return new SkinInfo(id, name, root, frames[AnimationKind.Idle].FirstOrDefault(),
-            Array.AsReadOnly(Kinds.Where(kind => frames[kind].Count == 0).ToArray()));
+            Array.AsReadOnly(Kinds.Where(kind => kind != AnimationKind.IdleRight && frames[kind].Count == 0).ToArray()));
     }
 
     private static IReadOnlyList<string> ReadFramePaths(string root, AnimationKind kind)
@@ -417,11 +417,17 @@ public sealed class SkinCatalog
             throw new InvalidDataException($"Skin {description} is too large (maximum {maximum} bytes).");
     }
 
-    private static byte[] SerializeManifest(string name, int? walkFps) => walkFps is null
-        ? JsonSerializer.SerializeToUtf8Bytes(new { name })
-        : JsonSerializer.SerializeToUtf8Bytes(new { name, walkFps });
+    internal readonly record struct Manifest(string? Name, int? WalkFps, bool UseBichonMotion);
 
-    internal static (string? Name, int? WalkFps) ReadManifest(string root)
+    private static byte[] SerializeManifest(string name, Manifest manifest)
+    {
+        var metadata = new Dictionary<string, object> { ["name"] = name };
+        if (manifest.WalkFps is { } fps) metadata["walkFps"] = fps;
+        if (manifest.UseBichonMotion) metadata["motionProfile"] = BichonMotion.Profile;
+        return JsonSerializer.SerializeToUtf8Bytes(metadata);
+    }
+
+    internal static Manifest ReadManifest(string root)
     {
         var path = Path.Combine(root, "skin.json");
         if (!File.Exists(path)) return default;
@@ -435,8 +441,15 @@ public sealed class SkinCatalog
                 throw new InvalidDataException("skin.json must contain a JSON object.");
             string? name = null;
             int? walkFps = null;
+            var useBichonMotion = false;
             foreach (var property in document.RootElement.EnumerateObject())
             {
+                if (property.Name.Equals("motionProfile", StringComparison.OrdinalIgnoreCase))
+                {
+                    useBichonMotion = property.Value.ValueKind == JsonValueKind.String &&
+                        property.Value.GetString() == BichonMotion.Profile;
+                    continue;
+                }
                 if (property.Name.Equals("walkFps", StringComparison.OrdinalIgnoreCase))
                 {
                     if (property.Value.ValueKind != JsonValueKind.Number ||
@@ -451,7 +464,7 @@ public sealed class SkinCatalog
                     throw new InvalidDataException("skin.json display name must be a string.");
                 name = NormalizeName(property.Value.GetString()!);
             }
-            return (name, walkFps);
+            return new(name, walkFps, useBichonMotion);
         }
         catch (JsonException error) { throw new InvalidDataException("skin.json contains malformed JSON.", error); }
     }

@@ -53,6 +53,20 @@ public sealed class ScreenBoundsService : IDisposable
 
     public PetPoint Pixels(Window window) => NativeWindowService.PixelPosition(window);
     public PetPoint Position(Window window) => CurrentMonitor.ToDip(Pixels(window));
+    public bool SamePixel(PetPoint current, PetPoint next)
+    {
+        var monitor = CurrentMonitor;
+        var before = monitor.ToPixels(current);
+        var after = monitor.ToPixels(next);
+        return Math.Round(before.X) == Math.Round(after.X) && Math.Round(before.Y) == Math.Round(after.Y);
+    }
+
+    public void MoveWalkStep(Window window, PetPoint current, PetPoint next)
+    {
+        // A fractional step can change gait phase without moving the native window.
+        if (!SamePixel(current, next)) Move(window, next);
+    }
+
     public void Move(Window window, PetPoint point)
     {
         var pixels = CurrentMonitor.ToPixels(point);

@@ -17,11 +17,12 @@ internal static class P8SkinIntegrationChecks
         catalog.ExportZip("default", zip);
         var imported = catalog.ImportZip(zip);
         check(imported.MissingActions.Count == 0 &&
-            Directory.EnumerateFiles(imported.RootPath, "*.png", SearchOption.AllDirectories).Count() == 300,
+            Directory.EnumerateFiles(imported.RootPath, "*.png", SearchOption.AllDirectories).Count() == 209,
             "P8 actual default skin export/import preserves every authored action and frame");
         var clips = new AnimationLoader(imported.RootPath).Load();
-        check(clips[AnimationKind.WalkLeft].FramesPerSecond == 50 && clips[AnimationKind.WalkRight].FramesPerSecond == 50,
-            "Exporting and reimporting the default skin preserves walking speed");
+        check(clips[AnimationKind.WalkLeft].FramesPerSecond == 8.5 && clips[AnimationKind.WalkRight].FramesPerSecond == 8.5 &&
+            clips[AnimationKind.CarryRight].FramesPerSecond == 10 && clips[AnimationKind.Feeding].MirrorWithFacing,
+            "Exporting and reimporting the default skin preserves gait rates and gesture orientation");
         check(File.ReadAllBytes(Path.Combine(imported.RootPath, "mouth-anchors.json")).SequenceEqual(
             File.ReadAllBytes(Path.Combine(builtIn, "mouth-anchors.json"))),
             "P8 actual default skin roundtrip preserves measured mouth metadata bytes");

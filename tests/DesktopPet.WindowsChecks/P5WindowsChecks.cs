@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
 using System.Diagnostics;
+using DesktopPet.Animations;
 using DesktopPet.Controllers;
 using DesktopPet.Models;
 using DesktopPet.Services;
@@ -53,12 +54,12 @@ internal static class P5WindowsChecks
         Probe(challengeTimer.IsEnabled && controller.IsPlaying, "closing menu resumes waiting for the next challenge round");
         controller.StopPlay();
         challengeTimer.Interval = TimeSpan.FromSeconds(1.2);
-        var followTarget = PetWorldService.FollowPosition(new(500,150),new(100,100),new(100,100),new(0,0,1000,800));
+        var followTarget = WalkMotion.FollowTarget(new(500,150),new(100,100),new(100,100),new(0,0,1000,800),walking: false);
         Probe(Math.Abs(followTarget.X-355.289321881345)<.0001 && followTarget.Y==100,
             "following stops outside the pet footprint instead of covering the cursor");
-        Probe(PetWorldService.FollowPosition(new(170,150),new(100,100),new(100,100),new(0,0,1000,800))==new PetPoint(100,100),
+        Probe(WalkMotion.FollowTarget(new(170,150),new(100,100),new(100,100),new(0,0,1000,800),walking: false)==new PetPoint(100,100),
             "nearby cursor keeps the pet still without walking in place");
-        Probe(PetWorldService.FollowPosition(new(10000,150),new(100,100),new(100,100),new(0,0,500,500)).X==400,
+        Probe(WalkMotion.FollowTarget(new(10000,150),new(100,100),new(100,100),new(0,0,500,500),walking: false).X==400,
             "cursor-follow target stays inside the activity area");
         controller.FollowCursor();
         typeof(PetWorldService).GetField("_followStarted",BindingFlags.Instance|BindingFlags.NonPublic)!
@@ -75,8 +76,15 @@ internal static class P5WindowsChecks
         controller.StartFetchChallenge();
         Probe(!controller.IsPlaying && !challengeTimer.IsEnabled, "disabled toys cancel and block fetch challenges");
         controller.ApplySettings(controller.Settings with { ToysEnabled=true });
+        var bounds = screen.ActivityWorkArea(new(pet.Width, pet.Height));
+        screen.Move(pet, new(bounds.Left + (bounds.Width - pet.Width) / 2, bounds.Top + (bounds.Height - pet.Height) / 2));
+        var challengeStart = screen.Pixels(pet);
         var catches=0;
-        void Catch(ToyKind _) => catches++;
+        void Catch(ToyKind _)
+        {
+            catches++;
+            Probe(screen.Pixels(pet) == challengeStart, $"P31 challenge round {catches} returns to the original position");
+        }
         world.ToyCaught += Catch;
         controller.StartFetchChallenge();
         for (var attempt=0; controller.IsPlaying && attempt<350; attempt++) pump(100);
@@ -108,13 +116,19 @@ internal static class P5WindowsChecks
         File.Copy(files.PostcardPath,Path.Combine(evidence,"pet-postcard.png"),true);
         File.Copy(files.PortraitPath,Path.Combine(evidence,"pet-portrait.png"),true);
         var assets=Path.Combine(AppContext.BaseDirectory,"Assets","Pet");
-        var clips=new DesktopPet.Animations.AnimationLoader(assets).Load();
-        foreach (var walking in new[] { PetState.WalkingLeft, PetState.WalkingRight })
+        var clips = new AnimationLoader(assets).Load();
+        foreach (var (walking, returning) in new[] { (PetState.WalkingLeft, PetState.CarryingLeft),
+                     (PetState.WalkingRight, PetState.CarryingRight) })
         {
-            var walk = clips[DesktopPet.Animations.AnimationDefinition.ForState(walking)];
-            Probe(walk.Frames.Count == 72 && walk.FrameInterval == TimeSpan.FromMilliseconds(20) &&
-                walk.Playback == DesktopPet.Animations.AnimationPlayback.Loop && !walk.IsFallback,
-                $"{walking} has a 72-frame, 1.44-second authored loop");
+            var walk = clips[AnimationDefinition.ForState(walking)];
+            var carry = clips[AnimationDefinition.ForState(returning)];
+            Probe(!walk.IsFallback && !carry.IsFallback && walk.Kind != carry.Kind &&
+                walk.Playback == AnimationPlayback.Loop && carry.FramesPerSecond == 10 &&
+                walk.FramesPerSecond == .85 * carry.FramesPerSecond &&
+                walk.Frames.Count == 8 && walk.Frames.Count == carry.Frames.Count &&
+                walk.Frames.Zip(carry.Frames).All(pair =>
+                    File.ReadAllBytes(pair.First.Path).SequenceEqual(File.ReadAllBytes(pair.Second.Path))),
+                $"{walking} uses every {returning} pose at 85% cadence without altering fetch");
         }
         var settings = new SettingsWindow(controller.Settings);
         void UpdateSettingsPlay() => settings.SetPlayStatus(controller.PlayStatus,controller.IsPlaying);

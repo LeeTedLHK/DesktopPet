@@ -113,10 +113,13 @@ public sealed class PetStateMachine
 
     public bool TryBeginSleeping() => TryBeginTemporary(PetState.Sleeping);
 
+    public static bool IsGesture(PetState state) => state is PetState.Sitting or PetState.LyingDown or
+        PetState.Wagging or PetState.Tilting or PetState.Blinking;
+
     public bool TryBeginInteraction(PetState action)
     {
         if (!IsVisible || State == PetState.Dragging ||
-            action is not (PetState.Petting or PetState.Feeding or PetState.Happy)) return false;
+            !IsGesture(action) && action is not (PetState.Petting or PetState.Feeding or PetState.Happy)) return false;
         // Reset first so repeated interactions restart their single-shot animation.
         if (State == action) TransitionTo(ActiveState());
         TransitionTo(action);
@@ -126,7 +129,7 @@ public sealed class PetStateMachine
     public bool TryBeginNaturalAction(PetState action)
     {
         if (!IsVisible || !AutoBehaviorEnabled || State != PetState.Idle ||
-            action is not (PetState.Stretching or PetState.Yawning or PetState.LookingLeft or
+            !IsGesture(action) && action is not (PetState.Stretching or PetState.Yawning or PetState.LookingLeft or
                 PetState.LookingRight or PetState.Sleeping)) return false;
         TransitionTo(action);
         return true;
@@ -134,14 +137,14 @@ public sealed class PetStateMachine
 
     public void CompleteTemporaryAction(PetState expectedState)
     {
-        if (State == expectedState && expectedState is (PetState.Happy or PetState.Petting or
+        if (State == expectedState && (IsGesture(expectedState) || expectedState is (PetState.Happy or PetState.Petting or
             PetState.Feeding or PetState.Stretching or PetState.Yawning or PetState.LookingLeft or
-            PetState.LookingRight or PetState.Sleeping)) TransitionTo(ActiveState());
+            PetState.LookingRight or PetState.Sleeping))) TransitionTo(ActiveState());
     }
 
     public void CancelNaturalAction()
     {
-        if (State is PetState.Stretching or PetState.Yawning or PetState.LookingLeft or
+        if (IsGesture(State) || State is PetState.Stretching or PetState.Yawning or PetState.LookingLeft or
             PetState.LookingRight or PetState.Sleeping) TransitionTo(ActiveState());
     }
 

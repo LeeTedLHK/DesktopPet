@@ -1,7 +1,7 @@
 ﻿param(
     [switch]$StartCheck,
-    [string]$OutputDirectory = 'artifacts/publish/p24-win-x64',
-    [string]$ArchiveName = 'DesktopPet-P24-win-x64.zip'
+    [string]$OutputDirectory = 'artifacts/publish/p32-win-x64',
+    [string]$ArchiveName = 'DesktopPet-P32-win-x64.zip'
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\package-validation.ps1"

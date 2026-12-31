@@ -4,7 +4,7 @@
     256
   ],
   "coordinate_space": "normalized image coordinates of mouth contact point; app offsets toy center slightly outward/downward",
-  "source": "visually measured from reviewed P7 256px generated frames; Feeding contacts remeasured from P13 frames and turn endpoints from P24 walking frames",
+  "source": "Measured on the 256px P7 poses, with P13 feeding contacts and P26 pivot contacts in both directions",
   "actions": {
     "CarryLeft": [
       {
@@ -265,45 +265,85 @@
     "TurnLeft": [
       {
         "frame": 0,
-        "x": 0.765625,
-        "y": 0.484375
+        "x": 0.86328125,
+        "y": 0.4921875
       },
       {
         "frame": 1,
-        "x": 0.66796875,
-        "y": 0.53515625
+        "x": 0.76953125,
+        "y": 0.484375
       },
       {
         "frame": 2,
-        "x": 0.4921875,
-        "y": 0.51953125
+        "x": 0.6875,
+        "y": 0.48046875
       },
       {
         "frame": 3,
-        "x": 0.23046875,
-        "y": 0.484375
+        "x": 0.55078125,
+        "y": 0.48828125
+      },
+      {
+        "frame": 4,
+        "x": 0.4765625,
+        "y": 0.4921875
+      },
+      {
+        "frame": 5,
+        "x": 0.33984375,
+        "y": 0.48828125
+      },
+      {
+        "frame": 6,
+        "x": 0.265625,
+        "y": 0.4921875
+      },
+      {
+        "frame": 7,
+        "x": 0.1875,
+        "y": 0.48828125
       }
     ],
     "TurnRight": [
       {
         "frame": 0,
-        "x": 0.23046875,
-        "y": 0.484375
+        "x": 0.1875,
+        "y": 0.48828125
       },
       {
         "frame": 1,
-        "x": 0.28125,
-        "y": 0.53515625
+        "x": 0.265625,
+        "y": 0.4921875
       },
       {
         "frame": 2,
-        "x": 0.5625,
-        "y": 0.54296875
+        "x": 0.33984375,
+        "y": 0.48828125
       },
       {
         "frame": 3,
-        "x": 0.765625,
+        "x": 0.4765625,
+        "y": 0.4921875
+      },
+      {
+        "frame": 4,
+        "x": 0.55078125,
+        "y": 0.48828125
+      },
+      {
+        "frame": 5,
+        "x": 0.6875,
+        "y": 0.48046875
+      },
+      {
+        "frame": 6,
+        "x": 0.76953125,
         "y": 0.484375
+      },
+      {
+        "frame": 7,
+        "x": 0.86328125,
+        "y": 0.4921875
       }
     ],
     "Feeding": [

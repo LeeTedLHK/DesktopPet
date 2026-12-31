@@ -131,10 +131,14 @@ internal static class P13InteractionChecks
             Probe(animationTimer.IsEnabled && animationTimer.Interval >= TimeSpan.FromMilliseconds(250),
                 "P13 optional power saving caps idle animation even at 3x speed");
             pet.UpdateAnimation(PetState.Sleeping, true);
+            Probe(manager.CurrentKind == AnimationKind.LieDown && pet.InTransition,
+                "P13 power saving still plays the entry to sleep at the selected speed");
+            WindowsWait.Until(() => manager.CurrentKind == AnimationKind.Sleep && !pet.InTransition, pump,
+                "sleep loop after lying down");
             Probe(animationTimer.IsEnabled && animationTimer.Interval >= TimeSpan.FromMilliseconds(500),
                 "P13 optional power saving caps sleep animation");
             pet.UpdateAnimation(PetState.Feeding, true);
-            Probe(Math.Abs(animationTimer.Interval.TotalSeconds - 1d / 12) < .001 &&
+            Probe(Math.Abs(animationTimer.Interval.TotalSeconds - .5 / 7) < .001 &&
                 Math.Abs(manager.ExpectedDuration(PetState.Feeding).TotalSeconds - .5) < .001,
                 "P13 feeding cadence and completion duration retain the selected 3x speed");
             pet.UpdateAnimation(PetState.Sleeping, false);
@@ -152,7 +156,9 @@ internal static class P13InteractionChecks
             pet.UpdateAnimation(PetState.Sleeping, true);
             manager = Field<AnimationManager>(pet, "_animationManager");
             animationTimer = Field<DispatcherTimer>(manager, "_timer");
-            Probe(animationTimer.Interval >= TimeSpan.FromMilliseconds(500),
+            WindowsWait.Until(() => manager.CurrentKind == AnimationKind.Sleep && !pet.InTransition, pump,
+                "reloaded skin entering its sleep loop");
+            Probe(animationTimer.IsEnabled && animationTimer.Interval >= TimeSpan.FromMilliseconds(500),
                 "P13 rest power saving survives skin replacement");
 
             controller.ApplySettings(controller.Settings with { PetScale = 1, AnimationSpeedMultiplier = .25 });
@@ -166,16 +172,17 @@ internal static class P13InteractionChecks
                 "P13 independent food bowl scale retains the compact default proportion");
             var tick = typeof(AnimationManager).GetMethod("OnTick", BindingFlags.Instance | BindingFlags.NonPublic)!;
             var mouthYs = new List<double>();
-            for (var i = 0; i < 6; i++)
+            for (var i = 0; i < 7; i++)
             {
                 mouthYs.Add(pet.CurrentMouthAnchor.Y);
                 P10FeedingChecks.RenderScene(pet, bowl, screen, render, Path.Combine(evidence, $"p13-meal-{i}.png"));
-                if (i < 5) tick.Invoke(manager, [null, EventArgs.Empty]);
+                if (i < 6) tick.Invoke(manager, [null, EventArgs.Empty]);
                 world.RefreshFeedingBowl();
                 Probe(Math.Abs(screen.Position(bowl).X - firstX) <= 1,
                     $"P13 chewing frame {i} leaves the bowl planted");
             }
-            Probe(mouthYs[2] > mouthYs[0] && mouthYs[3] > mouthYs[5],
+            Probe(mouthYs[2] > mouthYs[0] && mouthYs[3] > mouthYs[4] &&
+                mouthYs[4] == mouthYs[0] && mouthYs[4] > mouthYs[5] && mouthYs[5] > mouthYs[6],
                 "P13 authored feeding contacts move down to eat and return up to lick");
             controller.ApplySettings(Edit(controller.Settings, ("FeedingBowlScale", .6)));
             Probe(bowl.IsVisible && Math.Abs(bowl.Width - pet.Width * .3 * .6) <= 1 / screen.CurrentMonitor.Scale + .001,

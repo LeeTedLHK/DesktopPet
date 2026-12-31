@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Windows.Threading;
 using DesktopPet.Controllers;
 using DesktopPet.Models;
@@ -13,15 +12,18 @@ public sealed class BehaviorManager : IDisposable
     private readonly PetStateMachine _stateMachine;
     private readonly ScreenBoundsService _screen;
     private readonly Func<AppSettings> _settings;
-    private readonly Func<bool> _tired;
+    private readonly Func<PetProfile> _profile;
+    private readonly LifePlanner _life = new();
+    private readonly System.Diagnostics.Stopwatch _session = System.Diagnostics.Stopwatch.StartNew();
+    public Func<LifeAction, bool>? LifeRequested { get; set; }
+    public void NoteContact() => _life.Touched(_session.Elapsed);
     private readonly Random _random = new();
     private readonly DispatcherTimer _decisionTimer;
-    private readonly DispatcherTimer _movementTimer;
+    private readonly PresentationClock _movementClock;
     private readonly DispatcherTimer _sleepTimer;
     private readonly DispatcherTimer _contextTimer;
-    private readonly Stopwatch _movementClock = new();
+    private readonly WalkMotion _walk = new();
     private double _targetX;
-    private double _lastElapsed;
     private bool _suspended;
     private bool _disposed;
     private bool _nightSleep;
@@ -36,20 +38,16 @@ public sealed class BehaviorManager : IDisposable
     public event Action? HomeSleepRequested;
 
     public BehaviorManager(PetWindow window, PetStateMachine stateMachine,
-        ScreenBoundsService screen, Func<AppSettings> settings, Func<bool>? tired = null)
+        ScreenBoundsService screen, Func<AppSettings> settings, Func<PetProfile>? profile = null)
     {
         _window = window;
         _stateMachine = stateMachine;
         _screen = screen;
         _settings = settings;
-        _tired = tired ?? (() => false);
+        _profile = profile ?? (() => new PetProfile());
         _decisionTimer = new DispatcherTimer(DispatcherPriority.Background, window.Dispatcher);
         _decisionTimer.Tick += OnDecision;
-        _movementTimer = new DispatcherTimer(DispatcherPriority.Background, window.Dispatcher)
-        {
-            Interval = TimeSpan.FromSeconds(1d / 30)
-        };
-        _movementTimer.Tick += OnMovement;
+        _movementClock = new PresentationClock(OnMovement);
         _sleepTimer = new DispatcherTimer(DispatcherPriority.Background, window.Dispatcher);
         _sleepTimer.Tick += OnSleep;
         _contextTimer = new DispatcherTimer(DispatcherPriority.Background, window.Dispatcher)
@@ -62,14 +60,12 @@ public sealed class BehaviorManager : IDisposable
 
     public void Suspend(bool preserveSleep = false)
     {
-        _suspended = true;
         if (preserveSleep && IsContinuingSleep)
         {
-            _decisionTimer.Stop();
-            _movementTimer.Stop();
-            _contextTimer.Stop();
+            PauseScheduling();
             return;
         }
+        _suspended = true;
         StopTimers();
     }
 
@@ -80,6 +76,14 @@ public sealed class BehaviorManager : IDisposable
         Refresh(minimumDelay);
     }
 
+    public void PauseScheduling()
+    {
+        _suspended = true;
+        _decisionTimer.Stop();
+        _movementClock.Stop();
+        _contextTimer.Stop();
+    }
+
     public void Refresh(TimeSpan? minimumDelay = null)
     {
         if (!_disposed && IsContinuingSleep)
@@ -87,7 +91,7 @@ public sealed class BehaviorManager : IDisposable
             // Passive menu/settings changes keep the existing sleep and nap
             // deadline. Explicit interaction, hiding and disposal still reset it.
             _decisionTimer.Stop();
-            _movementTimer.Stop();
+            _movementClock.Stop();
             _contextTimer.Stop();
             if (!_suspended && _stateMachine.AutoBehaviorEnabled) _contextTimer.Start();
             return;
@@ -113,12 +117,11 @@ public sealed class BehaviorManager : IDisposable
     private void StopTimers()
     {
         _decisionTimer.Stop();
-        _movementTimer.Stop();
+        _movementClock.Stop();
         _sleepTimer.Stop();
         _contextTimer.Stop();
         _nightSleep = false;
         _timedAction = null;
-        _movementClock.Reset();
         _stateMachine.CompleteWalking();
         _stateMachine.CompleteSleeping();
         _stateMachine.CancelNaturalAction();
@@ -134,15 +137,29 @@ public sealed class BehaviorManager : IDisposable
         _decisionTimer.Start();
     }
 
+    private bool RequestLife(LifeAction? action)
+    {
+        if (action is not { } selected || LifeRequested?.Invoke(selected) != true) return false;
+        _life.Started(selected, _session.Elapsed);
+        return true;
+    }
+
     private void OnDecision(object? sender, EventArgs e)
     {
         _decisionTimer.Stop();
         if (!CanSchedule) return;
         var options = _settings();
+        var profile = _profile();
+        var daylight = !options.NightSleepEnabled || !CompanionPolicy.IsSleepTime(DateTime.Now.Hour,
+            options.NightSleepStartHour, options.NightSleepEndHour);
+        if (daylight && !_window.InTransition && RequestLife(_life.Choose(_session.Elapsed, options, profile,
+                _lastCursor.HasValue))) return;
         var action = PersonalityPolicy.NextAction(_random, options.PetPersonality, options.NaturalBehaviorsEnabled,
-            options.GrowthEnabled && _tired());
+            options.GrowthEnabled && profile.Energy < 25);
         if (action == PetState.Idle)
         {
+            if (daylight && options.EnableAnimations && options.NaturalBehaviorsEnabled && !_window.InTransition &&
+                RequestLife(_life.IdlePose(_session.Elapsed, _random))) return;
             Schedule();
             return;
         }
@@ -174,12 +191,11 @@ public sealed class BehaviorManager : IDisposable
             return;
         }
 
-        _lastElapsed = 0;
-        _movementClock.Restart();
-        _movementTimer.Start();
+        _walk.Reset();
+        _movementClock.Start();
     }
 
-    private void OnMovement(object? sender, EventArgs e)
+    private void OnMovement(double seconds)
     {
         if (_disposed || _suspended || !_stateMachine.IsVisible || !_stateMachine.AutoBehaviorEnabled ||
             _stateMachine.State is not (PetState.WalkingLeft or PetState.WalkingRight))
@@ -188,21 +204,17 @@ public sealed class BehaviorManager : IDisposable
             return;
         }
 
-        var elapsed = _movementClock.Elapsed.TotalSeconds;
-        var delta = Math.Clamp(elapsed - _lastElapsed, 0, 0.1);
-        _lastElapsed = elapsed;
+        var delta = Math.Min(seconds, .1);
+        if (_window.HoldsWalkPosition) return;
         var position = _screen.Position(_window);
-        var remaining = _targetX - position.X;
-        var step = BehaviorPolicy.PixelsPerSecond(_settings().MoveSpeed) * delta;
-        var finished = Math.Abs(remaining) <= step;
-        var nextX = finished ? _targetX : position.X + Math.Sign(remaining) * step;
-        var point = _screen.Clamp(new PetPoint(nextX, position.Y),
-            new PetSize(_window.Width, _window.Height));
-        _screen.Move(_window, point);
-        if (finished || Math.Abs(point.X - nextX) > 0.1)
+        var target = new PetPoint(_targetX, position.Y);
+        var next = _walk.Advance(position, target, BehaviorPolicy.PixelsPerSecond(_settings().MoveSpeed), delta);
+        var point = _screen.Clamp(next, new PetSize(_window.Width, _window.Height));
+        _screen.MoveWalkStep(_window, position, point);
+        _window.AdvanceWalk(_walk.Distance, delta);
+        if (next == target || Math.Abs(point.X - next.X) > 0.1)
         {
-            _movementTimer.Stop();
-            _movementClock.Reset();
+            _movementClock.Stop();
             _stateMachine.CompleteWalking();
             MovementFinished?.Invoke();
             Schedule();
@@ -254,6 +266,13 @@ public sealed class BehaviorManager : IDisposable
         _sleepTimer.Start();
     }
 
+    private bool ObservePresence(TimeSpan idle)
+    {
+        var now = _session.Elapsed;
+        _life.ObserveInput(now, idle);
+        return CanSchedule && !_window.InTransition && RequestLife(_life.Welcome(now));
+    }
+
     private void OnContext(object? sender, EventArgs e)
     {
         if (_disposed || _suspended || !_stateMachine.IsVisible || !_stateMachine.AutoBehaviorEnabled) return;
@@ -285,7 +304,9 @@ public sealed class BehaviorManager : IDisposable
             SpeechRequested?.Invoke("夜深啦，我先睡一会儿。摸摸头就能叫醒我～");
             return;
         }
-        if (!CanSchedule || night || !settings.CursorTrackingEnabled ||
+        if (!night && settings.ProactiveEnabled && settings.NaturalBehaviorsEnabled && settings.EnableAnimations &&
+            NativeWindowService.InputIdleTime() is { } idle && ObservePresence(idle)) return;
+        if (!CanSchedule || night || _window.InTransition || !settings.CursorTrackingEnabled ||
             DateTime.UtcNow < _nextLook || !hasCursor) return;
         if (!moved) return;
         var local = _window.PointFromScreen(cursor);
@@ -293,7 +314,9 @@ public sealed class BehaviorManager : IDisposable
         if (direction is not { } action || !_stateMachine.TryBeginNaturalAction(action)) return;
         _decisionTimer.Stop();
         _timedAction = action;
-        _sleepTimer.Interval = TimeSpan.FromSeconds(2);
+        _sleepTimer.Interval = settings.EnableAnimations && _window.HasSingleGlance(action)
+            ? _window.ExpectedAnimationDuration(action) + TimeSpan.FromSeconds(1)
+            : TimeSpan.FromSeconds(2);
         _sleepTimer.Start();
         _nextLook = DateTime.UtcNow + PersonalityPolicy.LookCooldown(settings.PetPersonality);
     }
@@ -304,9 +327,9 @@ public sealed class BehaviorManager : IDisposable
         _disposed = true;
         StopTimers();
         _decisionTimer.Tick -= OnDecision;
-        _movementTimer.Tick -= OnMovement;
         _sleepTimer.Tick -= OnSleep;
         _contextTimer.Tick -= OnContext;
         SpeechRequested = null;
+        LifeRequested = null;
     }
 }

@@ -18,8 +18,8 @@ public sealed class AnimationLoader
 
     public IReadOnlyDictionary<AnimationKind, AnimationClip> Load()
     {
-        int? walkFps = null;
-        try { walkFps = SkinCatalog.ReadManifest(_assetRoot).WalkFps; }
+        SkinCatalog.Manifest manifest = default;
+        try { manifest = SkinCatalog.ReadManifest(_assetRoot); }
         catch (Exception error) when (error is InvalidDataException || IsExpectedFileError(error))
         {
             _log($"Could not read skin timing; using default rates. {error.Message}");
@@ -33,7 +33,7 @@ public sealed class AnimationLoader
         {
             var frames = directFrames[kind];
             var isFallback = false;
-            if (frames.Count == 0 && (int)kind >= (int)AnimationKind.StartLeft)
+            if (frames.Count == 0 && kind is >= AnimationKind.StartLeft and <= AnimationKind.DropRight)
             {
                 var left = kind.ToString().EndsWith("Left", StringComparison.Ordinal);
                 var candidates = new[] { left ? AnimationKind.WalkLeft : AnimationKind.WalkRight, AnimationKind.Walk };
@@ -85,7 +85,15 @@ public sealed class AnimationLoader
                 _log($"Animation '{kind}' has no usable frames and no default pet image.");
             }
 
-            clips[kind] = AnimationDefinition.CreateClip(kind, frames, isFallback, walkFps);
+            // The down pose continues from the last seated pose. Keep one copy of each PNG in the skin.
+            if (manifest.UseBichonMotion && !isFallback && kind == AnimationKind.LieDown &&
+                frames.Count == 6 && directFrames[AnimationKind.Sit].Count == 6)
+            {
+                frames = directFrames[AnimationKind.Sit].Concat(frames)
+                    .Select((pose, index) => pose with { Index = index }).ToArray();
+            }
+            var clip = AnimationDefinition.CreateClip(kind, frames, isFallback, manifest.WalkFps);
+            clips[kind] = manifest.UseBichonMotion ? BichonMotion.Apply(clip) : clip;
         }
 
         return clips;

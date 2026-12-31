@@ -31,4 +31,10 @@ public enum AnimationKind
     CarryRight,
     DropLeft,
     DropRight,
+    IdleRight,
+    Sit,
+    LieDown,
+    Wag,
+    Tilt,
+    Blink,
 }

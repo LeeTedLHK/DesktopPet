@@ -22,6 +22,7 @@ public sealed class CareTracker
         _lastTick = now;
         if (!enabled) return;
         Profile = (Profile with { Fullness = Profile.Fullness - hours * 3,
+            Mood = Profile.Mood + hours * (sleeping ? 4 : Profile.Fullness < 25 ? -12 : -6),
             Energy = Profile.Energy + hours * (sleeping ? 12 : -6), UpdatedUtc = now }).NormalizeCareValues();
     }
 
@@ -33,6 +34,7 @@ public sealed class CareTracker
         if (!enabled) return;
         var reward = Profile.LastBondUtc is not { } last || now < last || now - last >= TimeSpan.FromMinutes(1);
         Profile = (Profile with { Affection = Profile.Affection + (reward ? affection : 0),
+            Mood = Profile.Mood + (reward ? feed ? 5 : 8 : 0),
             Fullness = Profile.Fullness + (feed ? 20 : 0),
             LastBondUtc = reward ? now : Profile.LastBondUtc, UpdatedUtc = now }).NormalizeCareValues();
     }

@@ -1,4 +1,5 @@
 {
   "name": "默认比熊",
-  "walkFps": 50
+  "walkFps": 10,
+  "motionProfile": "bichon"
 }

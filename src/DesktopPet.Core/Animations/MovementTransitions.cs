@@ -8,9 +8,12 @@ public static class MovementTransitions
 
     public static bool IsLeft(AnimationKind kind) => kind is AnimationKind.WalkLeft or AnimationKind.RunLeft or AnimationKind.CarryLeft;
 
-    public static AnimationKind? ForChange(AnimationKind from, AnimationKind to)
+    public static AnimationKind? ForChange(AnimationKind from, AnimationKind to, bool? idleFacingLeft = null)
     {
         if (from == to) return null;
+        if (from == AnimationKind.Idle && to is AnimationKind.WalkLeft or AnimationKind.WalkRight &&
+            idleFacingLeft is bool facingLeft && facingLeft != IsLeft(to))
+            return IsLeft(to) ? AnimationKind.TurnLeft : AnimationKind.TurnRight;
         if (from == AnimationKind.Idle && IsMovement(to))
             return IsLeft(to) ? AnimationKind.StartLeft : AnimationKind.StartRight;
         if (IsMovement(from) && to == AnimationKind.Idle)

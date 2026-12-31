@@ -123,6 +123,7 @@ public partial class SettingsWindow : Window
         GlobalHotkeysCheck.IsChecked = settings.GlobalHotkeysEnabled;
         SpeechBubblesCheck.IsChecked = settings.SpeechBubblesEnabled;
         NaturalBehaviorsCheck.IsChecked = settings.NaturalBehaviorsEnabled;
+        ProactiveCheck.IsChecked = settings.ProactiveEnabled;
         CursorTrackingCheck.IsChecked = settings.CursorTrackingEnabled;
         NightSleepCheck.IsChecked = settings.NightSleepEnabled;
         SleepStartCombo.SelectedIndex = settings.NightSleepStartHour;
@@ -260,11 +261,12 @@ public partial class SettingsWindow : Window
             JournalSummary.Text = $"陪伴 {profile.Journal.VisitedDays.Count} 天 · 喂食 {profile.Journal.FeedingCount} 次 · 玩耍 {profile.Journal.PlayCount} 次 · 完成专注 {profile.Journal.FocusCompletedCount} 次 · 日记 {profile.Journal.Entries.Count} 条";
         }
         if (journalChanged || _journalFilterDate != DateOnly.FromDateTime(DateTime.Now)) RefreshJournalView();
-        CareSummary.Text = $"亲密度 {profile.Affection:0} · 饱腹 {profile.Fullness:0} · 精力 {profile.Energy:0}" +
+        CareSummary.Text = $"亲密度 {profile.Affection:0} · 饱腹 {profile.Fullness:0} · 精力 {profile.Energy:0} · 心情 {profile.Mood:0}" +
             (_settings.GrowthEnabled ? "" : "（养成已关闭）");
         AffectionBar.Value = profile.Affection;
         FullnessBar.Value = profile.Fullness;
         EnergyBar.Value = profile.Energy;
+        MoodBar.Value = profile.Mood;
         var active = phase is FocusPhase.Focus or FocusPhase.Break;
         var seconds = Math.Max(0, (int)Math.Ceiling(remaining.TotalSeconds));
         FocusStatus.Text = active ? $"{(phase == FocusPhase.Focus ? "专注" : "休息")} · {seconds / 60:00}:{seconds % 60:00}{(paused ? "（已暂停）" : "")}" :
@@ -448,6 +450,7 @@ public partial class SettingsWindow : Window
             GlobalHotkeysEnabled = GlobalHotkeysCheck.IsChecked == true,
             SpeechBubblesEnabled = SpeechBubblesCheck.IsChecked == true,
             NaturalBehaviorsEnabled = NaturalBehaviorsCheck.IsChecked == true,
+            ProactiveEnabled = ProactiveCheck.IsChecked == true,
             CursorTrackingEnabled = CursorTrackingCheck.IsChecked == true,
             NightSleepEnabled = NightSleepCheck.IsChecked == true,
             NightSleepStartHour = SleepStartCombo.SelectedIndex,

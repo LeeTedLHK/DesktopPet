@@ -1,0 +1,19 @@
+{
+  "tool": "ImageGen (built in)",
+  "source": "src/DesktopPet/Assets/Pet",
+  "transparent_background": true,
+  "rest": {
+    "prompt": "Create a game-ready transparent RGBA ANIMATION SPRITE SHEET. Identity preserve the SAME photographic tiny Bichon Frise as image 1 throughout. EXACTLY 12 separate whole dog cutouts, FOUR evenly spaced COLUMNS x THREE ROWS, landscape 4:3 grid, uniform square cells, wide transparent gutters. No text, numbers, outlines, floor, graphic, shadow or background. Left to right then next row, one smooth consecutive movement of this dog FROM STANDING TO SITTING then LYING DOWN. All noses point towards the viewer's LEFT, always three-quarter view like reference 1. Persistent thin red collar with tiny gold bell, white curly wool, soft round fluffy dropped ears, little tongue, black eyes and nose, accurate photo quality and same lighting as original. Lock the camera, fixed physical magnification and same floor baseline near bottom of each cell. Keep head size identical even when lying down and center entire body within cell. Row 1 (four distinct frames): frame 1 identical standing to ref 1, 2 slight bending of rear legs, 3 lowering rump half-way, 4 almost seated with front legs straight, curled tail descends. Row 2: 5 fully seated upright as reference 2 with rump on ground, 6 stays seated and looks up a tiny bit, 7 begins leaning chest forward to go down, 8 both front paws reach forward with bent elbows, chest half lowered. Row 3: 9 crouching lower with elbows bending more, 10 lying on belly with both front paws stretched forward and HEAD UP, 11 lying with head lowered about halfway, 12 chin down on front paws as in ref 3, eyes closed. Ensure gentle anatomically plausible consecutive increments and consistent model. NO extra props or extra limbs or scene. Each row exactly FOUR full bodies with margins, same horizontal column centers and no overlap.",
+    "paths": [
+      "Idle/idle_000",
+      "Petting/petting_000",
+      "Sleep/sleep_000"
+    ]
+  },
+  "expressions": {
+    "prompt": "Use case: identity-preserve. Transparent game sprite sheet. EXACTLY 3 columns and 3 rows of the SAME exact photo cutout of the standing fluffy bichon frise from the source. Square 3x3, strict equal cells, 9 entirely separate full body poses, generous transparent gap between them. No grass, no floor, no shadow, no letters or numbers or graphics. This is a delicate ANIMATION of a TAIL WAG and curious HEAD TILT, with a blink. Make the same dog face towards the viewer's LEFT at the exact same 3/4 angle as the reference every time; keep the standing body and all four paws absolutely still, same proportions and size and paws on same baseline per row, no steps, no sitting. Same realistic white fluffy fur, round ears, same little open mouth and tiny pink tongue, same little red collar with a gold bell. Row one: tail wag keyframes ONLY, keep head straight identical to reference. 1) round fluffy curled tail compressed to the left over the back, 2) fluffy tail in neutral pose matching the input, 3) fluffy curled tail swung out to the right, clearly changing the silhouette. Row two: keep tail neutral, 4) attentive face, 5) head tilts curiously to one side 10 degrees, 6) more obvious quizzical head tilt 24 degrees ear down and other ear raised. Row three: return head and tail to neutral like the input. 7) eyes open, 8) eyelids half closed, 9) BOTH EYES CLOSED as for a happy blink. Every frame consistent photorealism. Same soft lighting. All cutouts whole, no clipping edges, camera locked. Do not add any decoration, toys or clothing.",
+    "paths": [
+      "Idle/idle_000"
+    ]
+  }
+}

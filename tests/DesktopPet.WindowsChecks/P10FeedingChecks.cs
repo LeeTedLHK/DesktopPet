@@ -46,13 +46,14 @@ internal static class P10FeedingChecks
             var bowl = Bowl();
             Probe(state.State == PetState.Feeding && bowl?.IsVisible == true,
                 "P10 feeding displays a food bowl even with home and toys disabled");
-            Probe(pet.CurrentMouthAnchor.X < .5,
-                "P10 default feeding uses the dog's left-facing head instead of the fetch fallback");
+            Probe(pet.FacingLeft ? pet.CurrentMouthAnchor.X < .5 : pet.CurrentMouthAnchor.X > .5,
+                "P10 feeding uses the head on the current side");
             if (bowl is not null)
             {
                 var position = screen.Position(pet);
                 var bowlPosition = screen.Position(bowl);
-                Probe(bowlPosition.X + bowl.Width / 2 < position.X + pet.Width / 2 &&
+                Probe(Math.Abs(bowlPosition.X + bowl.Width / 2 -
+                    (position.X + 4 + (pet.Width - 8) * pet.CurrentMouthAnchor.X)) <= 1 &&
                     bowlPosition.Y > position.Y + pet.Height / 2,
                     "P10 the bowl sits below the head in front of the dog's paws");
                 var style = GetWindowLongPtr(new WindowInteropHelper(bowl).Handle, -20).ToInt64();

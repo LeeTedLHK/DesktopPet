@@ -67,6 +67,12 @@ internal static class Program
         {
             controller.ShowPet();
             Pump(100);
+            if (args.Contains("--p29-only"))
+            {
+                P29LifeChecks.Run(controller, pet, screen, Check, Pump);
+                Console.WriteLine($"{_passed} P29 Windows integration checks passed.");
+                return 0;
+            }
             if (args.Contains("--p17-only"))
             {
                 P17VisualMotionChecks.Run(controller, pet, Check, Pump, Render, evidence);
@@ -289,6 +295,7 @@ internal static class Program
             P15DiaryFocusChecks.Run(controller, pet, Check, Pump, Render, evidence);
             P16NaturalActionChecks.Run(controller, pet, Check, Pump);
             P17VisualMotionChecks.Run(controller, pet, Check, Pump, Render, evidence);
+            P29LifeChecks.Run(controller, pet, screen, Check, Pump);
             var skipped = HotkeyChecks.Run(controller, pet, logger, Check, Pump);
 
             var settings = new SettingsWindow(controller.Settings);

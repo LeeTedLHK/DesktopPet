@@ -52,6 +52,22 @@ internal static class NativeWindowService
             throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
     }
 
+    // Windows exposes only an elapsed input timestamp here, never the key or the active application.
+    public static TimeSpan? InputIdleTime()
+    {
+        var info = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+        if (!GetLastInputInfo(ref info)) return null;
+        var ms = unchecked((uint)Environment.TickCount - info.Tick);
+        return TimeSpan.FromMilliseconds(ms);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput { public uint Size; public uint Tick; }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetLastInputInfo(ref LastInput info);
+
     public static bool TryGetCursorPosition(out Point point)
     {
         var success = GetCursorPos(out var native);
